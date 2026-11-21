@@ -17,7 +17,7 @@ class UWidgetComponent;
 class UCombatProfileInfo;
 class UAIPerceptionComponent;
 class UAISenseConfig_Sight;
-class UStateTreeComponent;
+
 
 /**
  * 
@@ -61,9 +61,6 @@ public:
 	
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Combat")
 	TObjectPtr<UCombatProfileInfo> CombatProfile;
-
-	UPROPERTY()
-	TObjectPtr<UStateTreeComponent> StateTreeComponent;
 	
 	UFUNCTION(BlueprintCallable, Category = "Combat")
 	bool IsTargetInAttackRange() const;

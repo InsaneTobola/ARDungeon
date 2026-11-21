@@ -10,7 +10,6 @@
 #include "AbilitySystem/AuraAttributeSet.h"
 #include "UI/Widget/AuraUserWidget.h"
 #include "AuraGameplayTags.h"
-#include "Components/StateTreeComponent.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "AIController.h"
 #include "AI/AIAuraThreatSubsystem.h"
@@ -472,8 +471,6 @@ void AAuraEnemy::FaceThreatLocation()
 void AAuraEnemy::BeginPlay()
 {
 	Super::BeginPlay();
-	
-	StateTreeComponent = FindComponentByClass<UStateTreeComponent>();
 	
 	if (HasAuthority() && !AlertGroupId.IsNone())
 	{

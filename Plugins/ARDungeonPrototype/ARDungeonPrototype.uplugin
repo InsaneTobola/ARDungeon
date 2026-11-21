@@ -1,0 +1,24 @@
+{
+  "FileVersion": 3,
+  "Version": 2,
+  "VersionName": "0.1.1",
+  "FriendlyName": "ARDungeon Prototype Runtime",
+  "Description": "Modular greybox runtime systems for ARDungeon, based on GDD v0.2 and subsequent approved rules.",
+  "Category": "Gameplay",
+  "CreatedBy": "ARDungeon",
+  "CanContainContent": false,
+  "IsBetaVersion": true,
+  "Plugins": [
+    {
+      "Name": "GameplayAbilities",
+      "Enabled": true
+    }
+  ],
+  "Modules": [
+    {
+      "Name": "ARDungeonPrototype",
+      "Type": "Runtime",
+      "LoadingPhase": "Default"
+    }
+  ]
+}
