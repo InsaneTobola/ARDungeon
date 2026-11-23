@@ -66,6 +66,7 @@ public:
 	
 	FGameplayTag Damage;
 	FGameplayTag HitReact;
+	FGameplayTag Data_XP;
 	
 	TMap<FGameplayTag, FGameplayTag> DamageTypesToResistances;
 	

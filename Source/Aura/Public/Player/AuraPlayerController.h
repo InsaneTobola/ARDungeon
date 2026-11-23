@@ -19,6 +19,8 @@ class USplineComponent;
 class UAuraMagicComponent;
 class SUAuraMagicDrawingWidget;
 
+enum class EARDungeonGridAction : uint8;
+
 struct FInputActionValue;
 /**
  * 
@@ -49,11 +51,31 @@ private:
 	UPROPERTY(EditAnywhere, Category="Input")
 	TObjectPtr<UInputMappingContext> AuraContext;
 
-	UPROPERTY(EditAnywhere, Category="Input")
-	TObjectPtr<UInputAction> MoveAction;
+	// ARDungeon Grid Input
+	UPROPERTY(EditDefaultsOnly, Category = "Input|Grid")
+	TObjectPtr<UInputAction> GridForwardAction;
 
-	void Move(const FInputActionValue& InputActionValue);
+	UPROPERTY(EditDefaultsOnly, Category = "Input|Grid")
+	TObjectPtr<UInputAction> GridTurnLeftAction;
 
+	UPROPERTY(EditDefaultsOnly, Category = "Input|Grid")
+	TObjectPtr<UInputAction> GridTurnRightAction;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Input|Grid")
+	TObjectPtr<UInputAction> GridTurnAroundAction;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Input|Grid")
+	TObjectPtr<UInputAction> GridInteractAction;
+
+	// ARDungeon Grid Input Functions
+	void SubmitGridAction(EARDungeonGridAction Action);
+
+	void GridForwardPressed();
+	void GridTurnLeftPressed();
+	void GridTurnRightPressed();
+	void GridTurnAroundPressed();
+	void GridInteractPressed();
+	
 	void CursorTrace();
 	IEnemyInterface* LastActor;
 	IEnemyInterface* ThisActor;

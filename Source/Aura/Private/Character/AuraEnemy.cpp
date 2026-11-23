@@ -1,15 +1,21 @@
 // Copyright Druid Mechanics
 
-
 #include "Character/AuraEnemy.h"
-#include "Character/AuraCharacter.h"
+
+#include "AuraGameplayTags.h"
 #include "Aura/Aura.h"
 #include "AbilitySystem/AuraAbilitySystemComponent.h"
 #include "AbilitySystem/AuraAbilitySystemLibrary.h"
-#include "Components/WidgetComponent.h"
 #include "AbilitySystem/AuraAttributeSet.h"
+#include "AbilitySystemBlueprintLibrary.h"
+#include "AbilitySystemComponent.h"
+#include "GameplayEffect.h"
+
+
+#include "Character/AuraCharacter.h"
+#include "Components/WidgetComponent.h"
 #include "UI/Widget/AuraUserWidget.h"
-#include "AuraGameplayTags.h"
+
 #include "GameFramework/CharacterMovementComponent.h"
 #include "AIController.h"
 #include "AI/AIAuraThreatSubsystem.h"
@@ -196,6 +202,79 @@ void AAuraEnemy::UnHighlightActor()
 int32 AAuraEnemy::GetPlayerLevel()
 {
 	return Level;
+}
+
+void AAuraEnemy::RewardXP(AActor* Killer)
+{
+	if (!HasAuthority() || bXPRewarded || !IsValid(Killer))
+	{
+		return;
+	}
+
+	UAbilitySystemComponent* KillerASC =
+		UAbilitySystemBlueprintLibrary::GetAbilitySystemComponent(Killer);
+
+	if (!KillerASC)
+	{
+		UE_LOG(LogTemp, Warning, TEXT("XP Reward: Killer has no ASC."));
+		return;
+	}
+
+	UCharacterClassInfo* ClassInfo =
+		UAuraAbilitySystemLibrary::GetCharacterClassInfo(this);
+
+	if (!ClassInfo || !ClassInfo->XPRewardGameplayEffect)
+	{
+		UE_LOG(LogTemp, Warning, TEXT("XP Reward: Missing CharacterClassInfo or XPRewardGameplayEffect."));
+		return;
+	}
+
+	const FCharacterClassDefaultInfo ClassDefaultInfo =
+		ClassInfo->GetClassDefaultInfo(CharacterClass);
+
+	const float XPReward =
+		ClassDefaultInfo.XPReward.GetValueAtLevel(static_cast<float>(Level));
+
+	if (!FMath::IsFinite(XPReward) || XPReward <= 0.f)
+	{
+		UE_LOG(LogTemp, Warning, TEXT("XP Reward: Invalid XP reward."));
+		return;
+	}
+
+	FGameplayEffectContextHandle ContextHandle =
+		KillerASC->MakeEffectContext();
+
+	ContextHandle.AddSourceObject(this);
+
+	const FGameplayEffectSpecHandle SpecHandle =
+		KillerASC->MakeOutgoingSpec(
+			ClassInfo->XPRewardGameplayEffect,
+			1.f,
+			ContextHandle
+		);
+
+	if (!SpecHandle.IsValid())
+	{
+		UE_LOG(LogTemp, Warning, TEXT("XP Reward: Failed to create Gameplay Effect Spec."));
+		return;
+	}
+
+	SpecHandle.Data->SetSetByCallerMagnitude(
+		FAuraGameplayTags::Get().Data_XP,
+		XPReward
+	);
+
+	KillerASC->ApplyGameplayEffectSpecToSelf(*SpecHandle.Data.Get());
+
+	bXPRewarded = true;
+
+	UE_LOG(
+		LogTemp,
+		Warning,
+		TEXT("XP Reward: Awarded %.0f XP for defeating %s."),
+		XPReward,
+		*GetName()
+	);
 }
 
 void AAuraEnemy::Die()

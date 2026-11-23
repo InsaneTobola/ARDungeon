@@ -2,6 +2,7 @@
 
 #include "UI/WidgetController/AttributeMenuWidgetController.h"
 #include "AbilitySystem/AuraAttributeSet.h"
+#include "AbilitySystem/AuraAbilitySystemComponent.h"
 #include "Data/AttributeInfo.h"
 
 void UAttributeMenuWidgetController::BindCallbacksToDependencies()
@@ -31,4 +32,17 @@ void UAttributeMenuWidgetController::BroadcastAttributeInfo(const FGameplayTag& 
 	FAuraAttributeInfo Info = AttributeInfo->FindAttributeInfoForTag(AttributeTag);
 	Info.AttributeValue = Attribute.GetNumericValue(AttributeSet);
 	AttributeInfoDelegate.Broadcast(Info);
+}
+void UAttributeMenuWidgetController::UpgradeAttribute(
+	const FGameplayTag& AttributeTag)
+{
+	UAuraAbilitySystemComponent* AuraASC =
+		Cast<UAuraAbilitySystemComponent>(AbilitySystemComponent);
+
+	if (!AuraASC)
+	{
+		return;
+	}
+
+	AuraASC->UpgradeAttribute(AttributeTag);
 }

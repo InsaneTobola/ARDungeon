@@ -33,7 +33,9 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnAttributeChangedSignature, float,
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FMessageWidgetRowSignature, FUIWidgetRow, Row);
 
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnXPPercentChangedSignature, float, XPPercent);
 
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnPlayerLevelChangedSignature, int32, NewLevel);
 
 /**
  * 
@@ -58,6 +60,12 @@ public:
 	UPROPERTY(BlueprintAssignable, Category = "GAS|Attribute")
 	FOnAttributeChangedSignature OnMaxManaChanged;
 	
+	UPROPERTY(BlueprintAssignable, Category = "GAS|Progression")
+    FOnXPPercentChangedSignature OnXPPercentChangedDelegate;
+    
+    UPROPERTY(BlueprintAssignable, Category = "GAS|Progression")
+    FOnPlayerLevelChangedSignature OnPlayerLevelChangedDelegate;
+    
 	UPROPERTY(BlueprintAssignable, Category = "GAS|Messages")
 	FMessageWidgetRowSignature MessageWidgetRowDelegate;
 	
@@ -68,7 +76,14 @@ protected:
 	
 	template<typename T>
 	T* GetDataTableRowByTag(UDataTable* DataTable, const  FGameplayTag& Tag);
-	
+
+private:
+
+	float GetXPPercent(int32 CurrentXP) const;
+
+	void OnXPChanged(int32 NewXP);
+
+	void OnPlayerLevelChanged(int32 NewLevel);
 };
 
 template <typename T>
@@ -76,3 +91,4 @@ T* UOverlayWidgetController::GetDataTableRowByTag(UDataTable* DataTable, const F
 {
 	return DataTable->FindRow<T>(Tag.GetTagName(), TEXT(""));
 }
+

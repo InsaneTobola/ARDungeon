@@ -219,6 +219,10 @@ FString("InputTag for button D")
 		FName("HitReact"), 
 		FString("HitReact")
 		);
+	GameplayTags.Data_XP = UGameplayTagsManager::Get().AddNativeGameplayTag(
+	FName("Data.XP"),
+	FString("SetByCaller magnitude for XP reward")
+		);
 	
 	/*
 	 * State tree

@@ -10,8 +10,9 @@
 #include "Character/AuraCharacter.h"
 #include "Components/SplineComponent.h"
 
+#include "ARDungeonGridMovementComponent.h"
+
 #include "EnhancedInputSubsystems.h"
-#include "Engine/Engine.h"
 
 #include "GameFramework/Character.h"
 
@@ -88,8 +89,6 @@ void AAuraPlayerController::StartMagicDrawingMode()
 	bShowMouseCursor = true;
 
 	FInputModeUIOnly InputModeData;
-
-	//InputModeData.SetWidgetToFocus(MagicDrawingWidget->TakeWidget());
 
 	SetInputMode(InputModeData);
 }
@@ -284,7 +283,6 @@ void AAuraPlayerController::AutoRun()
 	}
 }
 
-
 void AAuraPlayerController::CursorTrace()
 {
 	GetHitResultUnderCursor(ECC_Visibility, false, CursorHit);
@@ -343,30 +341,8 @@ void AAuraPlayerController::AbilityInputTagReleased(FGameplayTag InputTag)
 			GetASC()->AbilityInputTagReleased(InputTag);
 		}
 	}
-	/*else
-	{
-		const APawn* ControlledPawn = GetPawn();
-		if (FollowTime <= ShortPressThreshold && ControlledPawn)
-		{
-			if (UNavigationPath* NavPath = UNavigationSystemV1::FindPathToLocationSynchronously(this, ControlledPawn->GetActorLocation(), CachedDestination))
-	
-			{
-				if (NavPath->PathPoints.Num() > 0)
-				{
-					Spline->ClearSplinePoints();
-					for (const FVector& PointLoc: NavPath->PathPoints)
-					{
-						Spline->AddSplinePoint(PointLoc, ESplineCoordinateSpace::World);
-						DrawDebugSphere(GetWorld(), PointLoc, 8.f, 8, FColor::Green, false, 5.f);
-					}
-					CachedDestination = NavPath->PathPoints[NavPath->PathPoints.Num() - 1];
-					bAutoRunning = true;
-				}
-			}
-		}*/
 		FollowTime = 0.f;
 		bTargeting = false;
-	
 }
 
 void AAuraPlayerController::AbilityInputTagHeld(FGameplayTag InputTag)
@@ -386,17 +362,6 @@ void AAuraPlayerController::AbilityInputTagHeld(FGameplayTag InputTag)
 	{
 		GetASC()->AbilityInputTagHeld(InputTag);
 	}
-	
-	/*else
-	{
-		FollowTime += GetWorld()->GetDeltaSeconds();
-		if (CursorHit.bBlockingHit) CachedDestination = CursorHit.ImpactPoint;
-		if (APawn* ControlledPawn = GetPawn())
-		{
-			const FVector WorldDirection = (CachedDestination - ControlledPawn->GetActorLocation()).GetSafeNormal();
-			ControlledPawn->AddMovementInput(WorldDirection);
-		}
-	}*/
 }
 
 UAuraAbilitySystemComponent* AAuraPlayerController::GetASC()
@@ -407,8 +372,6 @@ UAuraAbilitySystemComponent* AAuraPlayerController::GetASC()
 	}
 	return AuraAbilitySystemComponent;
 }
-
-
 
 void AAuraPlayerController::BeginPlay()
 {
@@ -429,30 +392,145 @@ void AAuraPlayerController::BeginPlay()
 
 void AAuraPlayerController::SetupInputComponent()
 {
-	Super::SetupInputComponent();
-	UAuraInputComponent* AuraInputComponent = CastChecked<UAuraInputComponent>(InputComponent);
-	AuraInputComponent->BindAction(MoveAction, ETriggerEvent::Triggered, this, &AAuraPlayerController::Move);
-	AuraInputComponent->BindAbilityActions(InputConfig, this, &ThisClass::AbilityInputTagPressed, &ThisClass::AbilityInputTagReleased, &ThisClass::AbilityInputTagHeld);
-	AuraInputComponent->BindMagicActions(InputConfig,this,&ThisClass::MagicInputPressed
- );
+    Super::SetupInputComponent();
+
+    UAuraInputComponent* AuraInputComponent = CastChecked<UAuraInputComponent>(InputComponent);
+
+    // ==========================================
+    // ARDungeon Grid Movement
+    // ==========================================
+
+    if (GridForwardAction)
+    {
+        AuraInputComponent->BindAction(
+            GridForwardAction,
+            ETriggerEvent::Started,
+            this,
+            &ThisClass::GridForwardPressed
+        );
+    }
+
+    if (GridTurnLeftAction)
+    {
+        AuraInputComponent->BindAction(
+            GridTurnLeftAction,
+            ETriggerEvent::Started,
+            this,
+            &ThisClass::GridTurnLeftPressed
+        );
+    }
+
+    if (GridTurnRightAction)
+    {
+        AuraInputComponent->BindAction(
+            GridTurnRightAction,
+            ETriggerEvent::Started,
+            this,
+            &ThisClass::GridTurnRightPressed
+        );
+    }
+
+    if (GridTurnAroundAction)
+    {
+        AuraInputComponent->BindAction(
+            GridTurnAroundAction,
+            ETriggerEvent::Started,
+            this,
+            &ThisClass::GridTurnAroundPressed
+        );
+    }
+
+    if (GridInteractAction)
+    {
+        AuraInputComponent->BindAction(
+            GridInteractAction,
+            ETriggerEvent::Started,
+            this,
+            &ThisClass::GridInteractPressed
+        );
+    }
+
+    // ==========================================
+    // Existing GAS Input
+    // ==========================================
+
+    AuraInputComponent->BindAbilityActions(
+        InputConfig,
+        this,
+        &ThisClass::AbilityInputTagPressed,
+        &ThisClass::AbilityInputTagReleased,
+        &ThisClass::AbilityInputTagHeld
+    );
+
+    // ==========================================
+    // Existing Magic Input
+    // ==========================================
+
+    AuraInputComponent->BindMagicActions(
+        InputConfig,
+        this,
+        &ThisClass::MagicInputPressed
+    );
 }
 
-void AAuraPlayerController::Move(const FInputActionValue& InputActionValue)
+// ==========================================
+// ARDungeon Grid Movement
+// ==========================================
+
+void AAuraPlayerController::SubmitGridAction(
+	EARDungeonGridAction Action)
 {
 	if (bMagicDrawingMode)
 	{
 		return;
 	}
 
-	const FVector2D InputAxisVector =InputActionValue.Get<FVector2D>();
-	const FRotator Rotation = GetControlRotation();
-	const FRotator YawRotation(0.f, Rotation.Yaw, 0.f);
-	const FVector ForwardDirection = FRotationMatrix(YawRotation).GetUnitAxis(EAxis::X);
-	const FVector RightDirection = FRotationMatrix(YawRotation).GetUnitAxis(EAxis::Y);
+	APawn* ControlledPawn = GetPawn();
 
-	if (APawn* ControlledPawn = GetPawn<APawn>())
+	if (!ControlledPawn)
 	{
-		ControlledPawn->AddMovementInput(ForwardDirection, InputAxisVector.Y);
-		ControlledPawn->AddMovementInput(RightDirection, InputAxisVector.X);
+		return;
 	}
+
+	UARDungeonGridMovementComponent* GridMovement =
+		ControlledPawn->FindComponentByClass<
+			UARDungeonGridMovementComponent>();
+
+	if (!GridMovement)
+	{
+		UE_LOG(
+			LogTemp,
+			Warning,
+			TEXT("ARDungeonGridMovementComponent not found on Player.")
+		);
+
+		return;
+	}
+
+	GridMovement->SubmitAction(Action);
+}
+
+void AAuraPlayerController::GridForwardPressed()
+{
+	SubmitGridAction(EARDungeonGridAction::Forward);
+}
+
+void AAuraPlayerController::GridTurnLeftPressed()
+{
+	SubmitGridAction(EARDungeonGridAction::TurnLeft);
+}
+
+void AAuraPlayerController::GridTurnRightPressed()
+{
+	SubmitGridAction(EARDungeonGridAction::TurnRight);
+}
+
+void AAuraPlayerController::GridTurnAroundPressed()
+{
+	SubmitGridAction(EARDungeonGridAction::TurnAround);
+}
+
+void AAuraPlayerController::GridInteractPressed()
+{
+	SubmitGridAction(EARDungeonGridAction::Interact);
 }

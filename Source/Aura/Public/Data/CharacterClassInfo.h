@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "Engine/DataAsset.h"
+#include "ScalableFloat.h"
 #include "CharacterClassInfo.generated.h"
 
 class UGameplayEffect;
@@ -24,6 +25,9 @@ struct FCharacterClassDefaultInfo
 
 	UPROPERTY(EditDefaultsOnly, Category = "Class Defaults")
 	TSubclassOf<UGameplayEffect> PrimaryAttributes;
+	
+	UPROPERTY(EditDefaultsOnly, Category = "Class Defaults|Progression")
+	FScalableFloat XPReward;
 };
 
 /**
@@ -44,6 +48,9 @@ public:
 	UPROPERTY(EditDefaultsOnly, Category = "Common Class Defaults")
 	TSubclassOf<UGameplayEffect> VitalAttributes;
 	
+	UPROPERTY(EditDefaultsOnly, Category = "Common Class Defaults|Progression")
+	TSubclassOf<UGameplayEffect> XPRewardGameplayEffect;
+	
 	UPROPERTY(EditDefaultsOnly, Category = "Common Class Defaults")
 	TArray<TSubclassOf<UGameplayAbility>> CommonAbilities;
 	
@@ -51,4 +58,5 @@ public:
 	TObjectPtr<UCurveTable> DamageCalculationCoefficient;
 	
 	FCharacterClassDefaultInfo GetClassDefaultInfo(EcharacterClass CharacterClass);
+	
 };

@@ -40,6 +40,7 @@ public:
 	/** Combat Interface */
 	virtual int32 GetPlayerLevel() override;
 	virtual void Die() override;
+	void RewardXP(AActor* Killer);
 	/** End Combat Interface */
 	
 	UPROPERTY(BlueprintAssignable)
@@ -180,6 +181,8 @@ protected:
 
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Character Class Default")
     EcharacterClass CharacterClass = EcharacterClass::Warrior;
+	
+	bool bXPRewarded = false;
 	
     // ==========================================
     // Components

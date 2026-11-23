@@ -13,6 +13,7 @@
 #include "AI/AIAuraThreatTypes.h"
 #include "Character/AuraEnemy.h"
 #include "Interaction/CombatInterface.h"
+#include "Interaction/PlayerInterface.h"
 #include "Player/AuraPlayerController.h"
 
 
@@ -179,16 +180,22 @@ void UAuraAttributeSet::PostGameplayEffectExecute(
 
             const bool bFatal = NewHealth <= 0.f;
 
-            if (bFatal)
-            {
-                ICombatInterface* CombatInterface =
-                    Cast<ICombatInterface>(Props.TargetAvatarActor);
+        	if (bFatal)
+        	{
+        		// Award XP to the actor responsible for the fatal damage.
+        		if (AAuraEnemy* DeadEnemy = Cast<AAuraEnemy>(Props.TargetAvatarActor))
+        		{
+        			DeadEnemy->RewardXP(Props.SourceAvatarActor);
+        		}
 
-                if (CombatInterface)
-                {
-                    CombatInterface->Die();
-                }
-            }
+        		ICombatInterface* CombatInterface =
+					Cast<ICombatInterface>(Props.TargetAvatarActor);
+
+        		if (CombatInterface)
+        		{
+        			CombatInterface->Die();
+        		}
+        	}
             else
             {
                 if (AAuraEnemy* Enemy =
@@ -237,6 +244,103 @@ void UAuraAttributeSet::PostGameplayEffectExecute(
             );
         }
     }
+	
+	    if (Data.EvaluatedData.Attribute == GetIncomingXPAttribute())
+    {
+        const float LocalIncomingXP = GetIncomingXP();
+        SetIncomingXP(0.f);
+
+        if (LocalIncomingXP > 0.f && IsValid(Props.SourceAvatarActor))
+        {
+            IPlayerInterface* PlayerInterface =
+                Cast<IPlayerInterface>(Props.SourceAvatarActor);
+
+            ICombatInterface* CombatInterface =
+                Cast<ICombatInterface>(Props.SourceAvatarActor);
+
+            if (PlayerInterface && CombatInterface)
+            {
+                const int32 XPToAdd = FMath::RoundToInt(LocalIncomingXP);
+
+                const int32 CurrentXP =
+                    IPlayerInterface::Execute_GetXP(Props.SourceAvatarActor);
+
+                const int32 CurrentLevel =
+                    CombatInterface->GetPlayerLevel();
+
+                const int32 NewLevel =
+                    IPlayerInterface::Execute_FindLevelForXP(
+                        Props.SourceAvatarActor,
+                        CurrentXP + XPToAdd
+                    );
+
+                const int32 NumLevelUps = NewLevel - CurrentLevel;
+
+                if (NumLevelUps > 0)
+                {
+                    int32 AttributePointsReward = 0;
+                    int32 SpellPointsReward = 0;
+
+                    for (int32 LevelIndex = CurrentLevel;
+                         LevelIndex < NewLevel;
+                         ++LevelIndex)
+                    {
+                        AttributePointsReward +=
+                            IPlayerInterface::Execute_GetAttributePointsReward(
+                                Props.SourceAvatarActor,
+                                LevelIndex
+                            );
+
+                        SpellPointsReward +=
+                            IPlayerInterface::Execute_GetSpellPointsReward(
+                                Props.SourceAvatarActor,
+                                LevelIndex
+                            );
+                    }
+
+                    IPlayerInterface::Execute_AddToPlayerLevels(
+                        Props.SourceAvatarActor,
+                        NumLevelUps
+                    );
+
+                    IPlayerInterface::Execute_AddToAttributePoints(
+                        Props.SourceAvatarActor,
+                        AttributePointsReward
+                    );
+
+                    IPlayerInterface::Execute_AddToSpellPoints(
+                        Props.SourceAvatarActor,
+                        SpellPointsReward
+                    );
+
+                    IPlayerInterface::Execute_LevelUp(
+                        Props.SourceAvatarActor
+                    );
+
+                    UE_LOG(
+                        LogTemp,
+                        Warning,
+                        TEXT("ARDungeon: Player leveled up! New Level: %d"),
+                        NewLevel
+                    );
+                }
+
+                IPlayerInterface::Execute_AddToXP(
+                    Props.SourceAvatarActor,
+                    XPToAdd
+                );
+
+                UE_LOG(
+                    LogTemp,
+                    Log,
+                    TEXT("ARDungeon: Player received %d XP. Total XP: %d"),
+                    XPToAdd,
+                    CurrentXP + XPToAdd
+                );
+            }
+        }
+    }
+	
 }
 
 void UAuraAttributeSet::ShowFloatingText(const FEffectProperties& Props, float Damage, bool bBlockedHit, bool bCriticalHit) const 
