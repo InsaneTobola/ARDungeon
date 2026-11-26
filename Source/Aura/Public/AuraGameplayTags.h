@@ -16,6 +16,8 @@ public:
 	static const FAuraGameplayTags& Get() {return GameplayTags;}
 	static void InitializeNativeGameplayTags();
 	
+	FGameplayTag Attributes_Primary_Vitality;
+	FGameplayTag Attributes_Primary_Mind;
 	FGameplayTag Attributes_Primary_Fire;
 	FGameplayTag Attributes_Primary_Water;
 	FGameplayTag Attributes_Primary_Earth;

@@ -98,7 +98,15 @@ void UAuraAbilitySystemComponent::ServerUpgradeAttribute_Implementation(
 
 	FGameplayAttribute Attribute;
 
-	if (AttributeTag.MatchesTagExact(GameplayTags.Attributes_Primary_Fire))
+	if (AttributeTag.MatchesTagExact(GameplayTags.Attributes_Primary_Vitality))
+	{
+		Attribute = UAuraAttributeSet::GetVitalityAttribute();
+	}
+	else if (AttributeTag.MatchesTagExact(GameplayTags.Attributes_Primary_Mind))
+	{
+		Attribute = UAuraAttributeSet::GetMindAttribute();
+	}
+	else if (AttributeTag.MatchesTagExact(GameplayTags.Attributes_Primary_Fire))
 	{
 		Attribute = UAuraAttributeSet::GetFireAttribute();
 	}

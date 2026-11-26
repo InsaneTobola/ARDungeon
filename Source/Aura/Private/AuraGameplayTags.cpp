@@ -11,21 +11,29 @@ void FAuraGameplayTags::InitializeNativeGameplayTags()
 	/*
 	 *Primary Attributes
 	 */
+	GameplayTags.Attributes_Primary_Vitality = UGameplayTagsManager::Get().AddNativeGameplayTag(
+		FName("Attributes.Primary.Vitality"),
+		FString("Vitality: Max HP, global damage reduction and elemental resistances")
+		);
+	GameplayTags.Attributes_Primary_Mind = UGameplayTagsManager::Get().AddNativeGameplayTag(
+		FName("Attributes.Primary.Mind"),
+		FString("Mind: Max Mana and global outgoing damage")
+		);
 	GameplayTags.Attributes_Primary_Fire = UGameplayTagsManager::Get().AddNativeGameplayTag(
 		FName("Attributes.Primary.Fire"), 
-		FString("Fire magic")
+		FString("Pyromancy (Fire)")
 		);
 	GameplayTags.Attributes_Primary_Water = UGameplayTagsManager::Get().AddNativeGameplayTag(
 		FName("Attributes.Primary.Water"), 
-		FString("Water magic")
+		FString("Hydromancy (Water)")
 		);
 	GameplayTags.Attributes_Primary_Earth = UGameplayTagsManager::Get().AddNativeGameplayTag(
 		FName("Attributes.Primary.Earth"), 
-		FString("Earth magic")
+		FString("Geomancy (Earth)")
 		);
 	GameplayTags.Attributes_Primary_Air = UGameplayTagsManager::Get().AddNativeGameplayTag(
 		FName("Attributes.Primary.Air"), 
-		FString("Air magic")
+		FString("Aeromancy (Air)")
 		);
 	
 	/*

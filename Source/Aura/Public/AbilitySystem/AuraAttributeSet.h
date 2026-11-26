@@ -73,25 +73,34 @@ public:
 	
 	
 	/*
-	 * Elemental Attributes
+	 * Primary Attributes
+	 * Fire/Water/Earth/Air are retained as internal elemental identifiers.
 	 */
-	UPROPERTY(BlueprintReadOnly, ReplicatedUsing = OnRep_Fire, Category = "Elemental Attributes")
+	UPROPERTY(BlueprintReadOnly, ReplicatedUsing = OnRep_Vitality, Category = "Primary Attributes")
+	FGameplayAttributeData Vitality;
+	ATTRIBUTE_ACCESSORS(UAuraAttributeSet, Vitality);
+
+	UPROPERTY(BlueprintReadOnly, ReplicatedUsing = OnRep_Mind, Category = "Primary Attributes")
+	FGameplayAttributeData Mind;
+	ATTRIBUTE_ACCESSORS(UAuraAttributeSet, Mind);
+
+	UPROPERTY(BlueprintReadOnly, ReplicatedUsing = OnRep_Fire, Category = "Primary Attributes")
 	FGameplayAttributeData Fire;
 	ATTRIBUTE_ACCESSORS(UAuraAttributeSet, Fire);
 	
-	UPROPERTY(BlueprintReadOnly, ReplicatedUsing = OnRep_Water, Category = "Elemental Attributes")
+	UPROPERTY(BlueprintReadOnly, ReplicatedUsing = OnRep_Water, Category = "Primary Attributes")
 	FGameplayAttributeData Water;
 	ATTRIBUTE_ACCESSORS(UAuraAttributeSet, Water);
 	
-	UPROPERTY(BlueprintReadOnly, ReplicatedUsing = OnRep_Earth, Category = "Elemental Attributes")
+	UPROPERTY(BlueprintReadOnly, ReplicatedUsing = OnRep_Earth, Category = "Primary Attributes")
 	FGameplayAttributeData Earth;
 	ATTRIBUTE_ACCESSORS(UAuraAttributeSet, Earth);
 	
-	UPROPERTY(BlueprintReadOnly, ReplicatedUsing = OnRep_Air, Category = "Elemental Attributes")
+	UPROPERTY(BlueprintReadOnly, ReplicatedUsing = OnRep_Air, Category = "Primary Attributes")
 	FGameplayAttributeData Air;
 	ATTRIBUTE_ACCESSORS(UAuraAttributeSet, Air);
 	
-	UPROPERTY(BlueprintReadOnly, ReplicatedUsing = OnRep_Intelligence, Category = "Elemental Attributes")
+	UPROPERTY(BlueprintReadOnly, ReplicatedUsing = OnRep_Intelligence, Category = "Legacy Migration")
 	FGameplayAttributeData Intelligence;
 	ATTRIBUTE_ACCESSORS(UAuraAttributeSet, Intelligence);
 	
@@ -129,9 +138,13 @@ public:
 	FGameplayAttributeData Armor;
 	ATTRIBUTE_ACCESSORS(UAuraAttributeSet, Armor);
 	
-	UPROPERTY(BlueprintReadOnly, ReplicatedUsing = OnRep_Armor, Category = "Secondary Attributes")
+	UPROPERTY(BlueprintReadOnly, ReplicatedUsing = OnRep_ArmorPenetration, Category = "Secondary Attributes")
 	FGameplayAttributeData ArmorPenetration;
 	ATTRIBUTE_ACCESSORS(UAuraAttributeSet, ArmorPenetration); 
+
+	UPROPERTY(BlueprintReadOnly, ReplicatedUsing = OnRep_BlockChance, Category = "Secondary Attributes")
+	FGameplayAttributeData BlockChance;
+	ATTRIBUTE_ACCESSORS(UAuraAttributeSet, BlockChance);
 	
 	UPROPERTY(BlueprintReadOnly, ReplicatedUsing = OnRep_CriticalHitChance, Category = "Secondary Attributes")
 	FGameplayAttributeData CriticalHitChance;
@@ -206,9 +219,6 @@ public:
 	FGameplayAttributeData HitReact;
 	ATTRIBUTE_ACCESSORS(UAuraAttributeSet, HitReact);
 	
-	UPROPERTY(BlueprintReadOnly, Category = "Meta Attributes")
-	FGameplayAttributeData BlockChance;
-	ATTRIBUTE_ACCESSORS(UAuraAttributeSet, BlockChance);
 	
 	UFUNCTION()
 	void OnRep_Health(const FGameplayAttributeData& OldHealth) const;
@@ -229,6 +239,12 @@ public:
 	
 	UFUNCTION()
 	void OnRep_Air(const FGameplayAttributeData& OldAir) const;
+
+	UFUNCTION()
+	void OnRep_Vitality(const FGameplayAttributeData& OldVitality) const;
+
+	UFUNCTION()
+	void OnRep_Mind(const FGameplayAttributeData& OldMind) const;
 	
 	UFUNCTION()
 	void OnRep_Intelligence(const FGameplayAttributeData& OldIntelligence) const;

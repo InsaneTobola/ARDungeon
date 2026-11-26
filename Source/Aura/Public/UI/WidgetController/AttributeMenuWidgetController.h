@@ -11,6 +11,7 @@
 class UAttributeInfo;
 struct FAuraAttributeInfo;
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FAttributeInfoSignature, const FAuraAttributeInfo&, Info);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FAttributePointsChangedSignature, int32, NewValue);
 /**
  * 
  */
@@ -29,6 +30,9 @@ public:
 	UPROPERTY(BlueprintAssignable, Category="GAS|Attributes")
 	FAttributeInfoSignature AttributeInfoDelegate;
 
+	UPROPERTY(BlueprintAssignable, Category = "GAS|Progression")
+	FAttributePointsChangedSignature AttributePointsChangedDelegate;
+
 protected:
 	
 	UPROPERTY(EditDefaultsOnly)
@@ -37,5 +41,6 @@ protected:
 private:
 	
 	void BroadcastAttributeInfo(const FGameplayTag& AttributeTag, const FGameplayAttribute& Attribute) const;
+	void OnAttributePointsChanged(int32 NewValue);
 };
 
