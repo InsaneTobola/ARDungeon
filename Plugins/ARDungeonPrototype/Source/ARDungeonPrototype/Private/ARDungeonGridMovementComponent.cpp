@@ -5,24 +5,106 @@
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "Components/CapsuleComponent.h"
+#include "Components/StaticMeshComponent.h"
 #include "GameFramework/Actor.h"
+#include "GameFramework/Character.h"
+#include "GameFramework/CharacterMovementComponent.h"
 
 UARDungeonGridMovementComponent::UARDungeonGridMovementComponent()
 {
     PrimaryComponentTick.bCanEverTick = true;
 }
 
+
 void UARDungeonGridMovementComponent::BeginPlay()
 {
     Super::BeginPlay();
-    FacingIndex = (FacingIndex % 4 + 4) % 4;
+
     if (AActor* Owner = GetOwner())
     {
-        Owner->SetActorLocation(GetGridWorldLocation(GridCoordinate));
-        Owner->SetActorRotation(FRotator(0.0f, GetFacingYaw(), 0.0f));
+        // 1. Read the actual PlayerStart spawn transform.
+        const FVector SpawnLocation = Owner->GetActorLocation();
+        const float SpawnYaw = FRotator::NormalizeAxis(
+            Owner->GetActorRotation().Yaw
+        );
+          if (ACharacter* Character = Cast<ACharacter>(Owner))
+                {
+                    if (UCharacterMovementComponent* Movement =
+                        Character->GetCharacterMovement())
+                    {
+                        Movement->DisableMovement();
+        
+                        UE_LOG(
+                            LogTemp,
+                            Warning,
+                            TEXT("[GridMove] CharacterMovement disabled for test.")
+                        );
+                    }
+                }
+        
+        // 2. Initialize the grid origin from PlayerStart.
+        GridOrigin = SpawnLocation;
+        GridCoordinate = FIntPoint::ZeroValue;
+
+        
+        // 3. Determine the nearest cardinal direction.
+        // 0 = North, 1 = East, 2 = South, 3 = West.
+        static const float CardinalYaws[4] =
+        {
+            90.0f,
+            0.0f,
+            -90.0f,
+            180.0f
+        };
+
+        float BestDelta = MAX_flt;
+        int32 BestFacingIndex = 0;
+
+        for (int32 Index = 0; Index < 4; ++Index)
+        {
+            const float Delta = FMath::Abs(
+                FMath::FindDeltaAngleDegrees(
+                    SpawnYaw,
+                    CardinalYaws[Index]
+                )
+            );
+
+            if (Delta < BestDelta)
+            {
+                BestDelta = Delta;
+                BestFacingIndex = Index;
+            }
+        }
+
+        FacingIndex = BestFacingIndex;
+
+        // 4. Warn if PlayerStart is not aligned to the grid.
+        if (BestDelta > 2.0f)
+        {
+            UE_LOG(
+                LogTemp,
+                Warning,
+                TEXT("[ARDungeon Grid] PlayerStart yaw %.2f is not aligned to a cardinal direction."),
+                SpawnYaw
+            );
+        }
+
+        // 5. Debug information.
+        UE_LOG(
+            LogTemp,
+            Log,
+            TEXT("[ARDungeon Grid] Initialized from PlayerStart | Origin: %s | Coordinate: (%d, %d) | Facing: %d"),
+            *GridOrigin.ToString(),
+            GridCoordinate.X,
+            GridCoordinate.Y,
+            FacingIndex
+        );
     }
+
+    // Movement tick is enabled only during an active movement.
     SetComponentTickEnabled(false);
 }
+
 
 FVector UARDungeonGridMovementComponent::GetGridWorldLocation(const FIntPoint Coordinate) const
 {
@@ -57,15 +139,50 @@ void UARDungeonGridMovementComponent::SetGridState(const FIntPoint NewCoordinate
     }
 }
 
-void UARDungeonGridMovementComponent::SubmitAction(const EARDungeonGridAction Action)
+
+void UARDungeonGridMovementComponent::SubmitAction(
+    const EARDungeonGridAction Action)
 {
-    if (Action == EARDungeonGridAction::None || bMovementLocked) return;
-    if (bInMotion)
+    AActor* Owner = GetOwner();
+
+    UE_LOG(
+        LogTemp,
+        Warning,
+        TEXT("[GridMove][INPUT] Action=%d | InMotion=%d | Pending=%d | Locked=%d | Grid=(%d,%d) | Location=%s | Facing=%d"),
+        static_cast<int32>(Action),
+        bInMotion,
+        static_cast<int32>(PendingAction),
+        bMovementLocked,
+        GridCoordinate.X,
+        GridCoordinate.Y,
+        Owner ? *Owner->GetActorLocation().ToString() : TEXT("None"),
+        FacingIndex
+    );
+
+    if (Action == EARDungeonGridAction::None || bMovementLocked)
     {
-        // One-slot latest-action buffer: every new input replaces the one waiting action.
-        PendingAction = Action;
+        UE_LOG(LogTemp, Warning,
+            TEXT("[GridMove][INPUT] REJECTED"));
         return;
     }
+
+    if (bInMotion)
+    {
+        const EARDungeonGridAction PreviousPending = PendingAction;
+
+        PendingAction = Action;
+
+        UE_LOG(
+            LogTemp,
+            Warning,
+            TEXT("[GridMove][BUFFER] Replaced=%d | New=%d"),
+            static_cast<int32>(PreviousPending),
+            static_cast<int32>(PendingAction)
+        );
+
+        return;
+    }
+
     ExecuteAction(Action);
 }
 
@@ -83,29 +200,118 @@ void UARDungeonGridMovementComponent::ExecuteAction(const EARDungeonGridAction A
     }
 }
 
+
 bool UARDungeonGridMovementComponent::StartForwardStep()
 {
     AActor* Owner = GetOwner();
     if (!Owner) return false;
 
-    const FIntPoint NextCoordinate = GridCoordinate + GetFacingDelta();
+    const FIntPoint CurrentCoordinate = GridCoordinate;
+    const FIntPoint NextCoordinate =
+        GridCoordinate + GetFacingDelta();
+
     const FVector Start = Owner->GetActorLocation();
     const FVector Target = GetGridWorldLocation(NextCoordinate);
 
-    FCollisionQueryParams Params(SCENE_QUERY_STAT(ARDungeonGridMove), false, Owner);
-    FCollisionShape Shape = FCollisionShape::MakeCapsule(34.0f, 88.0f);
-    if (const UCapsuleComponent* Capsule = Owner->FindComponentByClass<UCapsuleComponent>())
+    float CapsuleRadius = 34.0f;
+    float CapsuleHalfHeight = 88.0f;
+
+    if (const UCapsuleComponent* Capsule =
+        Owner->FindComponentByClass<UCapsuleComponent>())
     {
-        Shape = FCollisionShape::MakeCapsule(Capsule->GetScaledCapsuleRadius(), Capsule->GetScaledCapsuleHalfHeight());
+        CapsuleRadius = Capsule->GetScaledCapsuleRadius();
+        CapsuleHalfHeight = Capsule->GetScaledCapsuleHalfHeight();
     }
+
+    FCollisionQueryParams Params(
+        SCENE_QUERY_STAT(ARDungeonGridMove),
+        false,
+        Owner
+    );
+
+    const FCollisionShape Shape =
+        FCollisionShape::MakeCapsule(
+            CapsuleRadius,
+            CapsuleHalfHeight
+        );
+
     FHitResult Hit;
-    const bool bBlocked = GetWorld()->SweepSingleByChannel(Hit, Start, Target, Owner->GetActorQuat(), ECC_WorldStatic, Shape, Params);
-    if (bBlocked) return false; // Static walls stop movement; no approach animation is played.
+
+    const bool bBlocked = GetWorld()->SweepSingleByChannel(
+        Hit,
+        Start,
+        Target,
+        Owner->GetActorQuat(),
+        ECC_WorldStatic,
+        Shape,
+        Params
+    );
+
+    UE_LOG(
+        LogTemp,
+        Warning,
+        TEXT("[GridMove][SWEEP] Result=%s | Grid=(%d,%d)->(%d,%d) | Start=%s | Target=%s | Radius=%.2f | HalfHeight=%.2f"),
+        bBlocked ? TEXT("BLOCKED") : TEXT("CLEAR"),
+        CurrentCoordinate.X,
+        CurrentCoordinate.Y,
+        NextCoordinate.X,
+        NextCoordinate.Y,
+        *Start.ToString(),
+        *Target.ToString(),
+        CapsuleRadius,
+        CapsuleHalfHeight
+    );
+
+    if (bBlocked)
+    {
+        const UPrimitiveComponent* HitComponent = Hit.GetComponent();
+
+        const UStaticMeshComponent* MeshComponent =
+            Cast<UStaticMeshComponent>(HitComponent);
+
+        const FString MeshPath =
+            MeshComponent && MeshComponent->GetStaticMesh()
+            ? MeshComponent->GetStaticMesh()->GetPathName()
+            : TEXT("None");
+
+        const FString ActorPath =
+            Hit.GetActor()
+            ? Hit.GetActor()->GetPathName()
+            : TEXT("None");
+
+        const FString CollisionProfile =
+            HitComponent
+            ? HitComponent->GetCollisionProfileName().ToString()
+            : TEXT("None");
+
+        UE_LOG(
+            LogTemp,
+            Warning,
+            TEXT("[GridMove][HIT] Actor=%s | Mesh=%s | Component=%s | Profile=%s | Point=%s | Normal=%s | Time=%.3f | StartPenetrating=%d"),
+            *ActorPath,
+            *MeshPath,
+            *GetNameSafe(HitComponent),
+            *CollisionProfile,
+            *Hit.ImpactPoint.ToString(),
+            *Hit.ImpactNormal.ToString(),
+            Hit.Time,
+            Hit.bStartPenetrating
+        );
+
+        return false;
+    }
 
     GridCoordinate = NextCoordinate;
-    StartMotion(EARDungeonGridAction::Forward, Target, FRotator(0.0f, GetFacingYaw(), 0.0f));
+
+    StartMotion(
+        EARDungeonGridAction::Forward,
+        Target,
+        FRotator(0.0f, GetFacingYaw(), 0.0f)
+    );
+
     return true;
 }
+
 
 void UARDungeonGridMovementComponent::StartRotation(const int32 QuarterTurns)
 {
@@ -163,7 +369,23 @@ void UARDungeonGridMovementComponent::FinishMotion()
 
     const EARDungeonGridAction NextAction = PendingAction;
     PendingAction = EARDungeonGridAction::None;
-    if (NextAction != EARDungeonGridAction::None && !bMovementLocked) ExecuteAction(NextAction);
+
+    UE_LOG(
+        LogTemp,
+        Warning,
+        TEXT("[GridMove][FINISH] Completed=%d | Next=%d | Grid=(%d,%d) | Location=%s | Locked=%d"),
+        static_cast<int32>(ActiveAction),
+        static_cast<int32>(NextAction),
+        GridCoordinate.X,
+        GridCoordinate.Y,
+        GetOwner() ? *GetOwner()->GetActorLocation().ToString() : TEXT("None"),
+        bMovementLocked
+    );
+
+    if (NextAction != EARDungeonGridAction::None && !bMovementLocked)
+    {
+        ExecuteAction(NextAction);
+    }
 }
 
 void UARDungeonGridMovementComponent::InteractForward()
