@@ -11,6 +11,7 @@ class AARDungeonEncounterGroupActor;
 class UARDungeonGridMovementComponent;
 class UARDungeonCombatManagerComponent;
 class UARDungeonCheckpointSubsystem;
+class AARDungeonCombatArenaActor;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FARDungeonEncounterFlowEvent, AARDungeonEncounterGroupActor*, EncounterGroup);
 
@@ -28,6 +29,9 @@ public:
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Encounter Flow")
     TObjectPtr<AActor> CombatCameraActor = nullptr;
 
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Encounter Flow")
+    TObjectPtr<AARDungeonCombatArenaActor> CombatArenaActor = nullptr;
+    
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Encounter Flow", meta=(ClampMin="0.0"))
     float CameraBlendDuration = 0.5f;
 

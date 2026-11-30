@@ -247,9 +247,6 @@ struct FARDungeonEncounterMember
     UPROPERTY(EditAnywhere, BlueprintReadWrite, meta=(ClampMin="1", ClampMax="4"))
     int32 TargetOrder = 1;
 
-    UPROPERTY(EditAnywhere, BlueprintReadWrite)
-    FTransform CombatTransform = FTransform::Identity;
-
     // Optional per-instance overrides. Matching ActionId entries replace that action's HitSequence only,
     // allowing the same enemy archetype to use different hit directions/damage/timing in each encounter.
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Encounter Overrides", meta=(ClampMin="-1"))
@@ -342,9 +339,6 @@ class ARDUNGEONPROTOTYPE_API UARDungeonEncounterDefinition : public UPrimaryData
 public:
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Encounter")
     FName EncounterId = NAME_None;
-
-    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Arena")
-    FTransform PlayerCombatTransform = FTransform::Identity;
 
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Encounter", meta=(TitleProperty="TargetOrder"))
     TArray<FARDungeonEncounterMember> Members;

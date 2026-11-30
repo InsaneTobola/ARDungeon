@@ -8,6 +8,7 @@
 #include "ARDungeonStatusComponent.h"
 #include "ARDungeonWeakPointComponent.h"
 #include "ARDungeonCheckpointSubsystem.h"
+#include "AARDungeonCombatArenaActor.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/GameStateBase.h"
@@ -52,17 +53,48 @@ void UARDungeonEncounterFlowComponent::HandleEncounterDetected(AARDungeonEncount
 bool UARDungeonEncounterFlowComponent::StartEncounter(AARDungeonEncounterGroupActor* EncounterGroup)
 {
     AActor* PlayerActor = GetOwner();
-    if (bEncounterInProgress || !IsValid(PlayerActor) || !IsValid(EncounterGroup) || !EncounterGroup->EncounterDefinition || !CombatManager)
+    if (bEncounterInProgress ||
+    !IsValid(PlayerActor) ||
+    !IsValid(EncounterGroup) ||
+    !EncounterGroup->EncounterDefinition ||
+    !CombatManager ||
+    !IsValid(CombatArenaActor))
     {
         return false;
     }
 
     const UARDungeonEncounterDefinition* Definition = EncounterGroup->EncounterDefinition;
     if (Definition->Members.Num() < 1 || Definition->Members.Num() > 4) return false;
+   
     TSet<int32> ConfiguredTargetOrders;
-    for (const FARDungeonEncounterMember& Member : Definition->Members)
+
+    for (int32 Index = 0; Index < Definition->Members.Num(); ++Index)
     {
-        if (Member.TargetOrder < 1 || Member.TargetOrder > Definition->Members.Num() || ConfiguredTargetOrders.Contains(Member.TargetOrder)) return false;
+        const FARDungeonEncounterMember& Member = Definition->Members[Index];
+
+        UE_LOG(
+            LogTemp,
+            Warning,
+            TEXT("[Encounter] Member[%d] TargetOrder=%d EnemyDefinition=%s"),
+            Index,
+            Member.TargetOrder,
+            *GetNameSafe(Member.EnemyDefinition)
+        );
+
+        if (Member.TargetOrder < 1 ||
+            Member.TargetOrder > Definition->Members.Num() ||
+            ConfiguredTargetOrders.Contains(Member.TargetOrder))
+        {
+            UE_LOG(
+                LogTemp,
+                Error,
+                TEXT("[Encounter] INVALID TARGET ORDER at Member[%d]"),
+                Index
+            );
+
+            return false;
+        }
+
         ConfiguredTargetOrders.Add(Member.TargetOrder);
     }
 
@@ -76,18 +108,16 @@ bool UARDungeonEncounterFlowComponent::StartEncounter(AARDungeonEncounterGroupAc
         GridMovement->SetMovementLocked(true);
     }
 
-    const FTransform GroupTransform = EncounterGroup->GetActorTransform();
-    const FTransform PlayerLocal = Definition->PlayerCombatTransform;
-    const FTransform PlayerWorld(
-        GroupTransform.GetRotation() * PlayerLocal.GetRotation(),
-        GroupTransform.TransformPosition(PlayerLocal.GetLocation()),
-        GroupTransform.GetScale3D() * PlayerLocal.GetScale3D());
-    PlayerActor->SetActorTransform(PlayerWorld);
+    PlayerActor->SetActorTransform(CombatArenaActor->GetPlayerSpawnTransform());
     SetCameraTarget(CombatCameraActor);
 
     TArray<AActor*> Participants;
-    for (const FARDungeonEncounterMember& Member : Definition->Members)
+    for (int32 MemberIndex = 0;
+     MemberIndex < Definition->Members.Num();
+     ++MemberIndex)
     {
+        const FARDungeonEncounterMember& Member = Definition->Members[MemberIndex];
+    
         if (!Member.EnemyDefinition || !Member.EnemyDefinition->EnemyActorClass)
         {
             DestroySpawnedEnemies();
@@ -98,14 +128,38 @@ bool UARDungeonEncounterFlowComponent::StartEncounter(AARDungeonEncounterGroupAc
             return false;
         }
 
-        const FTransform EnemyWorld(
-            GroupTransform.GetRotation() * Member.CombatTransform.GetRotation(),
-            GroupTransform.TransformPosition(Member.CombatTransform.GetLocation()),
-            GroupTransform.GetScale3D() * Member.CombatTransform.GetScale3D());
+        FTransform EnemyWorld;
 
+        if (!CombatArenaActor->GetEnemySpawnTransform(
+                MemberIndex,
+                EnemyWorld))
+        {
+            DestroySpawnedEnemies();
+            ResumeExplorationAtSavedPosition();
+            EncounterGroup->ResetEncounter();
+            bEncounterInProgress = false;
+            ActiveGroup = nullptr;
+            return false;
+        }
+
+        UE_LOG(
+    LogTemp,
+    Warning,
+    TEXT("[Encounter] Spawning Member[%d] at %s"),
+    MemberIndex,
+    *EnemyWorld.GetLocation().ToString()
+);
+        
         AActor* Enemy = GetWorld()->SpawnActor<AActor>(Member.EnemyDefinition->EnemyActorClass, EnemyWorld);
         if (!Enemy)
         {
+            UE_LOG(
+    LogTemp,
+    Error,
+    TEXT("[Encounter] SpawnActor FAILED for Member[%d]"),
+    MemberIndex
+);
+            
             DestroySpawnedEnemies();
             ResumeExplorationAtSavedPosition();
             EncounterGroup->ResetEncounter();
@@ -118,6 +172,14 @@ bool UARDungeonEncounterFlowComponent::StartEncounter(AARDungeonEncounterGroupAc
         UARDungeonEnemyAIComponent* AI = Enemy->FindComponentByClass<UARDungeonEnemyAIComponent>();
         if (!Participant || !AI)
         {
+            UE_LOG(
+    LogTemp,
+    Error,
+    TEXT("[Encounter] Missing components on Member[%d]. Participant=%s AI=%s"),
+    MemberIndex,
+    Participant ? TEXT("VALID") : TEXT("NULL"),
+    AI ? TEXT("VALID") : TEXT("NULL")
+);
             Enemy->Destroy();
             DestroySpawnedEnemies();
             ResumeExplorationAtSavedPosition();
@@ -155,8 +217,22 @@ bool UARDungeonEncounterFlowComponent::StartEncounter(AARDungeonEncounterGroupAc
 
     CombatManager->OnCombatEnded.RemoveDynamic(this, &UARDungeonEncounterFlowComponent::HandleCombatEnded);
     CombatManager->OnCombatEnded.AddDynamic(this, &UARDungeonEncounterFlowComponent::HandleCombatEnded);
+    
+    UE_LOG(
+    LogTemp,
+    Warning,
+    TEXT("[Encounter] Starting CombatManager with %d participants"),
+    Participants.Num()
+);
+    
     if (!CombatManager->StartCombat(Participants, PlayerActor))
     {
+        UE_LOG(
+    LogTemp,
+    Error,
+    TEXT("[Encounter] CombatManager StartCombat FAILED")
+);
+        
         CombatManager->OnCombatEnded.RemoveDynamic(this, &UARDungeonEncounterFlowComponent::HandleCombatEnded);
         DestroySpawnedEnemies();
         ResumeExplorationAtSavedPosition();
