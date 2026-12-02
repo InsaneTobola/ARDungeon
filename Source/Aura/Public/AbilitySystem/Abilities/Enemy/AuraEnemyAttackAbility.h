@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "ARDungeonPrototypeTypes.h"
 #include "AbilitySystem/Abilities/AuraDamageGameplayAbility.h"
 #include "AuraEnemyAttackAbility.generated.h"
 
@@ -19,6 +20,9 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Attack")
 	TObjectPtr<UAnimMontage> AttackMontage;
 
+	UPROPERTY(BlueprintReadOnly, Category = "Attack|Runtime")
+	TArray<FARDungeonAttackHitDefinition> ActiveHitSequence;
+	
 protected:
 
 	virtual void ActivateAbility(

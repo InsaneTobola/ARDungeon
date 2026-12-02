@@ -1,7 +1,10 @@
 #include "ARDungeonEnemyAIComponent.h"
 
 #include "GameFramework/Actor.h"
-
+#include "ARDungeonCombatManagerComponent.h"
+#include "ARDungeonStatusComponent.h"
+#include "Engine/World.h"
+#include "TimerManager.h"
 #include "AbilitySystemInterface.h"
 #include "AbilitySystemComponent.h"
 #include "ARDungeonParticipantComponent.h"
@@ -211,4 +214,286 @@ FARDungeonActionSelection UARDungeonEnemyAIComponent::SelectNextAction()
     const int32 ActionChoice = SelectWeightedIndex(ActionWeights);
     if (ActionChoice == INDEX_NONE) return BuildFallbackSelection();
     return BuildSelection(EffectiveActions[CandidateIndices[ActionChoice]], false);
+}
+
+void UARDungeonEnemyAIComponent::BeginTurn(
+    UARDungeonCombatManagerComponent* InCombatManager)
+{
+    if (!IsValid(InCombatManager) || bIsExecutingTurn)
+    {
+        return;
+    }
+
+    AActor* Owner = GetOwner();
+    if (!IsValid(Owner))
+    {
+        return;
+    }
+
+    ActiveCombatManager = InCombatManager;
+
+    RemainingActionSlots = GetActionsPerTurn();
+    bIsExecutingTurn = true;
+    bWaitingForAbility = false;
+
+    CurrentActionSelection = FARDungeonActionSelection{};
+    CurrentAbilitySpecHandle = FGameplayAbilitySpecHandle();
+
+    ResetUsageCountsForNewTurn();
+
+    // Get the owner's Ability System Component.
+    const IAbilitySystemInterface* ASI =
+        Cast<IAbilitySystemInterface>(Owner);
+
+    UAbilitySystemComponent* ASC =
+        ASI ? ASI->GetAbilitySystemComponent() : nullptr;
+
+    if (!ASC)
+    {
+        UE_LOG(
+            LogTemp,
+            Error,
+            TEXT("[Enemy AI] Missing AbilitySystemComponent on %s"),
+            *GetNameSafe(Owner)
+        );
+
+        FinishTurn();
+        return;
+    }
+
+    // Remove any previous binding before registering a new one.
+    if (BoundAbilitySystem.IsValid() &&
+        AbilityEndedDelegateHandle.IsValid())
+    {
+        BoundAbilitySystem->OnAbilityEnded.Remove(
+            AbilityEndedDelegateHandle
+        );
+    }
+
+    BoundAbilitySystem = ASC;
+
+    AbilityEndedDelegateHandle =
+        ASC->OnAbilityEnded.AddUObject(
+            this,
+            &UARDungeonEnemyAIComponent::HandleAbilityEnded
+        );
+
+    UE_LOG(
+        LogTemp,
+        Warning,
+        TEXT("[Enemy AI] %s turn started. Action slots: %d"),
+        *GetNameSafe(Owner),
+        RemainingActionSlots
+    );
+
+    ExecuteNextAction();
+}
+
+
+void UARDungeonEnemyAIComponent::ExecuteNextAction()
+{
+    if (!bIsExecutingTurn || bWaitingForAbility)
+    {
+        return;
+    }
+
+    AActor* Owner = GetOwner();
+
+    if (!IsValid(Owner))
+    {
+        FinishTurn();
+        return;
+    }
+
+    UAbilitySystemComponent* ASC = BoundAbilitySystem.Get();
+
+    if (!ASC)
+    {
+        FinishTurn();
+        return;
+    }
+
+    // Execute all remaining action slots.
+    while (RemainingActionSlots > 0)
+    {
+        // Stun consumes an action slot without executing an ability.
+        if (UARDungeonStatusComponent* Status =
+            Owner->FindComponentByClass<UARDungeonStatusComponent>())
+        {
+            if (Status->ConsumeStunAction())
+            {
+                --RemainingActionSlots;
+
+                UE_LOG(
+                    LogTemp,
+                    Warning,
+                    TEXT("[Enemy AI] %s lost an action due to Stun. Remaining: %d"),
+                    *GetNameSafe(Owner),
+                    RemainingActionSlots
+                );
+
+                continue;
+            }
+        }
+
+        // Every selected action consumes one slot.
+        --RemainingActionSlots;
+
+        CurrentActionSelection = SelectNextAction();
+
+        if (!CurrentActionSelection.bIsValid ||
+            !CurrentActionSelection.AbilityClass)
+        {
+            UE_LOG(
+                LogTemp,
+                Error,
+                TEXT("[Enemy AI] No valid action available for %s"),
+                *GetNameSafe(Owner)
+            );
+
+            continue;
+        }
+
+        // Find the ability already granted to this enemy's ASC.
+        FGameplayAbilitySpec* AbilitySpec =
+            ASC->FindAbilitySpecFromClass(
+                CurrentActionSelection.AbilityClass.Get()
+            );
+
+        if (!AbilitySpec)
+        {
+            UE_LOG(
+                LogTemp,
+                Error,
+                TEXT("[Enemy AI] Ability %s is not granted to %s"),
+                *GetNameSafe(CurrentActionSelection.AbilityClass),
+                *GetNameSafe(Owner)
+            );
+
+            continue;
+        }
+
+        CurrentAbilitySpecHandle = AbilitySpec->Handle;
+        bWaitingForAbility = true;
+
+        UE_LOG(
+            LogTemp,
+            Warning,
+            TEXT("[Enemy AI] %s executing action: %s"),
+            *GetNameSafe(Owner),
+            *CurrentActionSelection.ActionId.ToString()
+        );
+
+        const bool bActivated =
+            ASC->TryActivateAbility(CurrentAbilitySpecHandle);
+
+        if (!bActivated)
+        {
+            bWaitingForAbility = false;
+            CurrentAbilitySpecHandle = FGameplayAbilitySpecHandle();
+
+            UE_LOG(
+                LogTemp,
+                Error,
+                TEXT("[Enemy AI] Failed to activate ability for action: %s"),
+                *CurrentActionSelection.ActionId.ToString()
+            );
+
+            continue;
+        }
+
+        // Wait until the ability ends before selecting another action.
+        return;
+    }
+
+    FinishTurn();
+}
+
+
+void UARDungeonEnemyAIComponent::HandleAbilityEnded(
+    const FAbilityEndedData& AbilityEndedData)
+{
+    if (!bIsExecutingTurn || !bWaitingForAbility)
+    {
+        return;
+    }
+
+    // Ignore abilities unrelated to the currently executed action.
+    if (AbilityEndedData.AbilitySpecHandle != CurrentAbilitySpecHandle)
+    {
+        return;
+    }
+
+    UE_LOG(
+        LogTemp,
+        Warning,
+        TEXT("[Enemy AI] Action %s ended. Cancelled: %s"),
+        *CurrentActionSelection.ActionId.ToString(),
+        AbilityEndedData.bWasCancelled ? TEXT("TRUE") : TEXT("FALSE")
+    );
+
+    bWaitingForAbility = false;
+    CurrentAbilitySpecHandle = FGameplayAbilitySpecHandle();
+
+    // Defer the next action to avoid starting another ability
+    // inside the previous ability's end callback.
+    if (UWorld* World = GetWorld())
+    {
+        World->GetTimerManager().SetTimerForNextTick(
+            FTimerDelegate::CreateUObject(
+                this,
+                &UARDungeonEnemyAIComponent::ExecuteNextAction
+            )
+        );
+    }
+    else
+    {
+        ExecuteNextAction();
+    }
+}
+
+
+void UARDungeonEnemyAIComponent::FinishTurn()
+{
+    if (!bIsExecutingTurn)
+    {
+        return;
+    }
+
+    UE_LOG(
+        LogTemp,
+        Warning,
+        TEXT("[Enemy AI] %s finished its turn"),
+        *GetNameSafe(GetOwner())
+    );
+
+    bIsExecutingTurn = false;
+    bWaitingForAbility = false;
+
+    RemainingActionSlots = 0;
+    CurrentAbilitySpecHandle = FGameplayAbilitySpecHandle();
+
+    // Unbind from the ASC.
+    if (BoundAbilitySystem.IsValid() &&
+        AbilityEndedDelegateHandle.IsValid())
+    {
+        BoundAbilitySystem->OnAbilityEnded.Remove(
+            AbilityEndedDelegateHandle
+        );
+    }
+
+    BoundAbilitySystem.Reset();
+    AbilityEndedDelegateHandle.Reset();
+
+    UARDungeonCombatManagerComponent* Manager =
+        ActiveCombatManager.Get();
+
+    ActiveCombatManager.Reset();
+
+    // Advance only if this enemy is still the active participant.
+    if (IsValid(Manager) &&
+        Manager->GetCurrentParticipant() == GetOwner())
+    {
+        Manager->EndCurrentTurn();
+    }
 }

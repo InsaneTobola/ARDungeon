@@ -7,6 +7,7 @@
 #include "ARDungeonParticipantComponent.generated.h"
 
 class UAbilitySystemComponent;
+class UTexture2D;
 
 UCLASS(ClassGroup=(ARDungeon), meta=(BlueprintSpawnableComponent))
 class ARDUNGEONPROTOTYPE_API UARDungeonParticipantComponent : public UActorComponent
@@ -18,6 +19,12 @@ public:
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Participant")
     bool bIsPlayer = false;
 
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Combat|Turn UI")
+    TObjectPtr<UTexture2D> TurnPortrait = nullptr;
+
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Combat|Turn UI")
+    FText TurnDisplayName;
+    
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Participant")
     bool bIsAlive = true;
 

@@ -1,6 +1,7 @@
 #include "ARDungeonEncounterFlowComponent.h"
 
 #include "ARDungeonEncounterGroupActor.h"
+#include "ARDungeonActiveDefenseComponent.h"
 #include "ARDungeonGridMovementComponent.h"
 #include "ARDungeonCombatManagerComponent.h"
 #include "ARDungeonParticipantComponent.h"
@@ -9,6 +10,9 @@
 #include "ARDungeonWeakPointComponent.h"
 #include "ARDungeonCheckpointSubsystem.h"
 #include "AARDungeonCombatArenaActor.h"
+#include "ARDungeonCombatTimelineWidget.h"
+#include "Blueprint/UserWidget.h"
+#include "TimerManager.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/GameStateBase.h"
@@ -18,6 +22,9 @@
 UARDungeonEncounterFlowComponent::UARDungeonEncounterFlowComponent()
 {
     PrimaryComponentTick.bCanEverTick = false;
+    
+    CombatTimelineWidgetClass =
+     UARDungeonCombatTimelineWidget::StaticClass();
 }
 
 void UARDungeonEncounterFlowComponent::BeginPlay()
@@ -48,6 +55,85 @@ void UARDungeonEncounterFlowComponent::BeginPlay()
 void UARDungeonEncounterFlowComponent::HandleEncounterDetected(AARDungeonEncounterGroupActor* EncounterGroup)
 {
     StartEncounter(EncounterGroup);
+}
+
+void UARDungeonEncounterFlowComponent::ShowCombatTimelineWidget()
+{
+    if (!CombatManager || !GetWorld())
+    {
+        return;
+    }
+
+    if (!CombatTimelineWidget)
+    {
+        APlayerController* PlayerController =
+            UGameplayStatics::GetPlayerController(GetWorld(), 0);
+
+        if (!PlayerController || !CombatTimelineWidgetClass)
+        {
+            UE_LOG(
+                LogTemp,
+                Warning,
+                TEXT("[Combat UI] Missing PlayerController or WidgetClass.")
+            );
+
+            return;
+        }
+
+        CombatTimelineWidget = CreateWidget<UARDungeonCombatTimelineWidget>(
+            PlayerController,
+            CombatTimelineWidgetClass
+        );
+
+        if (!CombatTimelineWidget)
+        {
+            UE_LOG(
+                LogTemp,
+                Warning,
+                TEXT("[Combat UI] Failed to create Combat Timeline Widget.")
+            );
+
+            return;
+        }
+
+        CombatTimelineWidget->AddToViewport(50);
+    }
+
+    CombatTimelineWidget->BindCombatManager(CombatManager);
+
+    if (AActor* PlayerActor = GetOwner())
+    {
+        UARDungeonActiveDefenseComponent* DefenseComponent =
+            PlayerActor->FindComponentByClass<UARDungeonActiveDefenseComponent>();
+
+        CombatTimelineWidget->BindActiveDefense(DefenseComponent);
+    }
+    
+    CombatTimelineWidget->SetVisibility( 
+    ESlateVisibility::HitTestInvisible
+);
+
+    UE_LOG(
+        LogTemp,
+        Log,
+        TEXT("[Combat UI] Combat Timeline Widget displayed.")
+    );
+}
+
+void UARDungeonEncounterFlowComponent::HideCombatTimelineWidget()
+{
+    if (CombatTimelineWidget)
+    {
+        CombatTimelineWidget->SetVisibility(
+            ESlateVisibility::Collapsed
+        );
+
+        UE_LOG(
+            LogTemp,
+            Log,
+            TEXT("[Combat UI] Combat Timeline Widget hidden.")
+        );
+    }
 }
 
 bool UARDungeonEncounterFlowComponent::StartEncounter(AARDungeonEncounterGroupActor* EncounterGroup)
@@ -219,29 +305,91 @@ bool UARDungeonEncounterFlowComponent::StartEncounter(AARDungeonEncounterGroupAc
     CombatManager->OnCombatEnded.AddDynamic(this, &UARDungeonEncounterFlowComponent::HandleCombatEnded);
     
     UE_LOG(
-    LogTemp,
-    Warning,
-    TEXT("[Encounter] Starting CombatManager with %d participants"),
-    Participants.Num()
-);
-    
+       LogTemp,
+       Warning,
+       TEXT("[Encounter] Arena ready. Combat starts in %.2f seconds. Participants: %d"),
+       CombatIntroDelay,
+       Participants.Num()
+   );
+
+    if (CombatIntroDelay <= 0.0f)
+    {
+        StartCombatAfterIntro();
+    }
+    else
+    {
+        GetWorld()->GetTimerManager().SetTimer(
+            CombatIntroTimerHandle,
+            this,
+            &UARDungeonEncounterFlowComponent::StartCombatAfterIntro,
+            CombatIntroDelay,
+            false
+        );
+    }
+
+    return true;
+}
+
+void UARDungeonEncounterFlowComponent::StartCombatAfterIntro()
+{
+    if (!bEncounterInProgress ||
+        !CombatManager ||
+        !IsValid(ActiveGroup) ||
+        !IsValid(GetOwner()))
+    {
+        return;
+    }
+
+    AActor* PlayerActor = GetOwner();
+
+    TArray<AActor*> Participants;
+    Participants.Reserve(SpawnedEnemies.Num() + 1);
+
+    for (AActor* Enemy : SpawnedEnemies)
+    {
+        if (IsValid(Enemy))
+        {
+            Participants.Add(Enemy);
+        }
+    }
+
+    Participants.Add(PlayerActor);
+
+    ShowCombatTimelineWidget();
+
+    UE_LOG(
+        LogTemp,
+        Warning,
+        TEXT("[Encounter] Starting CombatManager after intro. Participants: %d"),
+        Participants.Num()
+    );
+
     if (!CombatManager->StartCombat(Participants, PlayerActor))
     {
         UE_LOG(
-    LogTemp,
-    Error,
-    TEXT("[Encounter] CombatManager StartCombat FAILED")
-);
-        
-        CombatManager->OnCombatEnded.RemoveDynamic(this, &UARDungeonEncounterFlowComponent::HandleCombatEnded);
+            LogTemp,
+            Error,
+            TEXT("[Encounter] CombatManager StartCombat FAILED after intro.")
+        );
+
+        CombatManager->OnCombatEnded.RemoveDynamic(
+            this,
+            &UARDungeonEncounterFlowComponent::HandleCombatEnded
+        );
+
+        HideCombatTimelineWidget();
+
         DestroySpawnedEnemies();
         ResumeExplorationAtSavedPosition();
-        EncounterGroup->ResetEncounter();
-        bEncounterInProgress = false;
+
+        if (ActiveGroup)
+        {
+            ActiveGroup->ResetEncounter();
+        }
+
         ActiveGroup = nullptr;
-        return false;
+        bEncounterInProgress = false;
     }
-    return true;
 }
 
 void UARDungeonEncounterFlowComponent::HandleCombatEnded(const bool bPlayerWon)
@@ -249,6 +397,8 @@ void UARDungeonEncounterFlowComponent::HandleCombatEnded(const bool bPlayerWon)
     if (!bEncounterInProgress) return;
     CombatManager->OnCombatEnded.RemoveDynamic(this, &UARDungeonEncounterFlowComponent::HandleCombatEnded);
 
+    HideCombatTimelineWidget();
+    
     if (bPlayerWon)
     {
         if (ActiveGroup)
@@ -288,6 +438,12 @@ void UARDungeonEncounterFlowComponent::HandleCheckpointRestored(
     const FARDungeonCheckpointSnapshot& Snapshot,
     const TArray<FName>& DefeatedEncounterIds)
 {
+    if (GetWorld())
+    {
+        GetWorld()->GetTimerManager().ClearTimer(CombatIntroTimerHandle);
+    }
+    
+    HideCombatTimelineWidget();
     DestroySpawnedEnemies();
 
     // Reset all groups defeated after the saved checkpoint. Their logical TargetOrder is never rewritten.

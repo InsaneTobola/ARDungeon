@@ -10,6 +10,7 @@ class AActor;
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_FourParams(FARDungeonParryCounterReadyEvent, AActor*, Target, EARDungeonElement, Element, FGameplayTag, BodyPartTag, float, BaseDamage);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FARDungeonTimingProgressEvent, float, NormalizedProgress);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FARDungeonDefenseResultEvent, EARDungeonReactionResult, Result, float, DamageToApply);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FARDungeonTimingStartedEvent,FARDungeonAttackHitDefinition,Hit);
 
 USTRUCT(BlueprintType)
 struct FARDungeonPendingCounter
@@ -61,6 +62,9 @@ public:
     UFUNCTION(BlueprintPure, Category="ARDungeon|Defense")
     float GetTimingProgress() const { return TimingProgress; }
 
+    UPROPERTY(BlueprintAssignable, Category="Timing")
+    FARDungeonTimingStartedEvent OnTimingStarted;
+    
     UFUNCTION(BlueprintPure, Category="ARDungeon|Defense")
     bool IsTimingActive() const { return bTimingActive; }
 

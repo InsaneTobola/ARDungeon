@@ -21,6 +21,8 @@ void UARDungeonActiveDefenseComponent::StartTimingForHit(const FARDungeonAttackH
     TimingDuration = FMath::Max(0.01f, Hit.TimingBarBaseDuration) / FMath::Max(0.01f, Hit.SliderSpeed);
     bTimingActive = true;
     SetComponentTickEnabled(true);
+
+    OnTimingStarted.Broadcast(ActiveHit);
     OnTimingProgress.Broadcast(TimingProgress);
 }
 

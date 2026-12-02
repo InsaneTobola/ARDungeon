@@ -1,5 +1,5 @@
 #include "ARDungeonCombatManagerComponent.h"
-
+#include "ARDungeonEnemyAIComponent.h"
 #include "ARDungeonParticipantComponent.h"
 #include "ARDungeonStatusComponent.h"
 
@@ -12,6 +12,7 @@ bool UARDungeonCombatManagerComponent::StartCombat(const TArray<AActor*>& Combat
 {
     RegisteredCombatants.Reset();
     InitiativeOrder.Reset();
+    NextInitiativeOrder.Reset();
     Player = PlayerActor;
     CurrentParticipant.Reset();
     CurrentIndex = INDEX_NONE;
@@ -37,9 +38,44 @@ bool UARDungeonCombatManagerComponent::StartCombat(const TArray<AActor*>& Combat
 
     if (RegisteredCombatants.Num() < 2) return false;
     bCombatActive = true;
-    BuildInitiativeOrder();
+    BuildInitiativeOrder(InitiativeOrder);
+    BuildInitiativeOrder(NextInitiativeOrder);
     StartNextTurn();
     return bCombatActive;
+}
+
+TArray<AActor*> UARDungeonCombatManagerComponent::GetUpcomingTurnOrder(
+    const int32 MaxEntries) const
+{
+    TArray<AActor*> UpcomingActors;
+
+    if (!bCombatActive || MaxEntries <= 0)
+    {
+        return UpcomingActors;
+    }
+
+    const auto AppendOrder =
+        [this, &UpcomingActors, MaxEntries](
+            const TArray<FARDungeonTurnEntry>& Order,
+            const int32 StartIndex)
+        {
+            for (int32 Index = StartIndex;
+                 Index < Order.Num() && UpcomingActors.Num() < MaxEntries;
+                 ++Index)
+            {
+                AActor* Actor = Order[Index].Actor.Get();
+
+                if (IsActorAlive(Actor))
+                {
+                    UpcomingActors.Add(Actor);
+                }
+            }
+        };
+
+    AppendOrder(InitiativeOrder, FMath::Max(0, CurrentIndex));
+    AppendOrder(NextInitiativeOrder, 0);
+
+    return UpcomingActors;
 }
 
 bool UARDungeonCombatManagerComponent::IsActorAlive(AActor* Actor) const
@@ -58,29 +94,44 @@ bool UARDungeonCombatManagerComponent::HasLivingOpponents() const
     return false;
 }
 
-void UARDungeonCombatManagerComponent::BuildInitiativeOrder()
+void UARDungeonCombatManagerComponent::BuildInitiativeOrder(
+    TArray<FARDungeonTurnEntry>& OutOrder)
 {
-    InitiativeOrder.Reset();
+    OutOrder.Reset();
+
     for (AActor* Actor : RegisteredCombatants)
     {
         if (!IsActorAlive(Actor)) continue;
-        const UARDungeonParticipantComponent* Participant = Actor->FindComponentByClass<UARDungeonParticipantComponent>();
+
+        const UARDungeonParticipantComponent* Participant =
+            Actor->FindComponentByClass<UARDungeonParticipantComponent>();
+
         FARDungeonTurnEntry Entry;
         Entry.Actor = Actor;
-        Entry.InitiativeScore = FMath::Max(0.0f, Participant->GetSpeed()) + FMath::RandRange(0, 10);
+        Entry.InitiativeScore =
+            FMath::Max(0.0f, Participant->GetSpeed())
+            + FMath::RandRange(0, 10);
+
         Entry.TieBreak = FMath::RandRange(0, MAX_int32);
-        InitiativeOrder.Add(Entry);
+
+        OutOrder.Add(Entry);
     }
 
-    // The queue is immutable until the end of the round. Ties are randomly resolved once here.
-    for (int32 Index = InitiativeOrder.Num() - 1; Index > 0; --Index)
+    for (int32 Index = OutOrder.Num() - 1; Index > 0; --Index)
     {
         const int32 SwapIndex = FMath::RandRange(0, Index);
-        InitiativeOrder.Swap(Index, SwapIndex);
+        OutOrder.Swap(Index, SwapIndex);
     }
-    InitiativeOrder.Sort([](const FARDungeonTurnEntry& A, const FARDungeonTurnEntry& B)
+
+    OutOrder.Sort([](
+        const FARDungeonTurnEntry& A,
+        const FARDungeonTurnEntry& B)
     {
-        if (!FMath::IsNearlyEqual(A.InitiativeScore, B.InitiativeScore)) return A.InitiativeScore > B.InitiativeScore;
+        if (!FMath::IsNearlyEqual(A.InitiativeScore, B.InitiativeScore))
+        {
+            return A.InitiativeScore > B.InitiativeScore;
+        }
+
         return A.TieBreak < B.TieBreak;
     });
 }
@@ -106,8 +157,13 @@ void UARDungeonCombatManagerComponent::StartNextTurn()
         if (CurrentIndex >= InitiativeOrder.Num())
         {
             ++RoundNumber;
-            BuildInitiativeOrder();
+
+            InitiativeOrder = MoveTemp(NextInitiativeOrder);
+
+            BuildInitiativeOrder(NextInitiativeOrder);
+
             CurrentIndex = 0;
+
             OnRoundStarted.Broadcast(RoundNumber);
         }
 
@@ -131,7 +187,38 @@ void UARDungeonCombatManagerComponent::StartNextTurn()
             Status->ProcessOwnerTurnStart();
         }
 
-        OnTurnStarted.Broadcast(NextActor, RoundNumber, Participant && Participant->bIsPlayer);
+        const bool bIsPlayerTurn =
+     Participant && Participant->bIsPlayer;
+
+        OnTurnStarted.Broadcast(
+            NextActor,
+            RoundNumber,
+            bIsPlayerTurn
+        );
+
+        // Enemy turn execution.
+        if (!bIsPlayerTurn)
+        {
+            UARDungeonEnemyAIComponent* EnemyAI =
+                NextActor->FindComponentByClass<UARDungeonEnemyAIComponent>();
+
+            if (EnemyAI)
+            {
+                EnemyAI->BeginTurn(this);
+            }
+            else
+            {
+                UE_LOG(
+                    LogTemp,
+                    Error,
+                    TEXT("[Combat Manager] Enemy %s has no EnemyAIComponent. Skipping turn."),
+                    *GetNameSafe(NextActor)
+                );
+
+                EndCurrentTurn();
+            }
+        }
+
         return;
     }
 }
@@ -164,6 +251,7 @@ void UARDungeonCombatManagerComponent::FinishCombat(const bool bPlayerWon)
     bCombatActive = false;
     CurrentParticipant.Reset();
     InitiativeOrder.Reset();
+    NextInitiativeOrder.Reset();
 
     if (bPlayerWon)
     {

@@ -10,6 +10,7 @@
 class UAuraMagicComponent;
 class USpringArmComponent;
 class UCameraComponent;
+class UARDungeonActiveDefenseComponent;
 
 /**
  * 
@@ -22,6 +23,7 @@ public:
 	AAuraCharacter();
 	virtual void PossessedBy(AController* NewController) override;
 	virtual void OnRep_PlayerState() override;
+	virtual void BeginPlay() override;
 	
 	/** Combat Interface */
 	virtual int32 GetPlayerLevel() override;
@@ -43,6 +45,8 @@ public:
 	virtual int32 GetSpellPoints_Implementation() const override;
 
 	virtual void LevelUp_Implementation() override;
+	
+	
 	/** End Combat Interface */
 	
 	/**Magic**/
@@ -52,13 +56,14 @@ public:
 private:
 	
 	// Camera
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Camera",
-		meta = (AllowPrivateAccess = "true"))
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Camera",meta = (AllowPrivateAccess = "true"))
 	TObjectPtr<USpringArmComponent> CameraBoom;
 
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Camera",
-		meta = (AllowPrivateAccess = "true"))
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Camera",meta = (AllowPrivateAccess = "true"))
 	TObjectPtr<UCameraComponent> FollowCamera;
+	
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Combat|Defense", meta = (AllowPrivateAccess = "true"))
+	TObjectPtr<UARDungeonActiveDefenseComponent> ActiveDefenseComponent = nullptr;
 	
 	virtual void InitAbilityActorInfo() override;
 };

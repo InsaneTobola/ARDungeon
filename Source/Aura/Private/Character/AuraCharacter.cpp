@@ -3,6 +3,7 @@
 
 #include "Character/AuraCharacter.h"
 
+#include "ARDungeonActiveDefenseComponent.h"
 #include "Camera/CameraComponent.h"
 #include "GameFramework/SpringArmComponent.h"
 #include "AbilitySystemComponent.h"
@@ -130,6 +131,35 @@ void AAuraCharacter::InitAbilityActorInfo()
 		}
 	}
 	InitializeDefaultAttributes();
+}
+
+void AAuraCharacter::BeginPlay()
+{
+    Super::BeginPlay();
+
+    // Reuse the component if it already exists in the Blueprint.
+    ActiveDefenseComponent = FindComponentByClass<UARDungeonActiveDefenseComponent>();
+
+    // Create it only when it is missing.
+    if (!ActiveDefenseComponent)
+    {
+        ActiveDefenseComponent = NewObject<UARDungeonActiveDefenseComponent>(
+            this,
+            TEXT("ActiveDefenseComponent")
+        );
+
+        if (ActiveDefenseComponent)
+        {
+            ActiveDefenseComponent->RegisterComponent();
+        }
+    }
+
+    UE_LOG(
+        LogTemp,
+        Log,
+        TEXT("[ARDungeon Defense] Player ActiveDefenseComponent: %s"),
+        *GetNameSafe(ActiveDefenseComponent)
+    );
 }
 
 // ==========================================

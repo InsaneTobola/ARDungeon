@@ -2,8 +2,12 @@
 
 #include "CoreMinimal.h"
 #include "Components/ActorComponent.h"
+#include "AbilitySystemComponent.h"
+#include "Abilities/GameplayAbilityTypes.h"
 #include "ARDungeonPrototypeTypes.h"
 #include "ARDungeonEnemyAIComponent.generated.h"
+
+class UARDungeonCombatManagerComponent;
 
 UCLASS(ClassGroup=(ARDungeon), meta=(BlueprintSpawnableComponent))
 class ARDUNGEONPROTOTYPE_API UARDungeonEnemyAIComponent : public UActorComponent
@@ -29,6 +33,14 @@ public:
 
     UFUNCTION(BlueprintPure, Category="ARDungeon|AI")
     int32 GetUsageCount(FName ActionId) const;
+    
+    void BeginTurn(UARDungeonCombatManagerComponent* InCombatManager);
+
+    UFUNCTION(BlueprintPure, Category = "ARDungeon|AI")
+    FARDungeonActionSelection GetCurrentActionSelection() const
+    {
+        return CurrentActionSelection;
+    }
 
 private:
     UPROPERTY()
@@ -45,4 +57,22 @@ private:
     int32 SelectWeightedIndex(const TArray<float>& Weights) const;
     FARDungeonActionSelection BuildSelection(const FARDungeonEnemyActionDefinition& Action, bool bFallback);
     FARDungeonActionSelection BuildFallbackSelection();
+    
+    void ExecuteNextAction();
+    void HandleAbilityEnded(const FAbilityEndedData& AbilityEndedData);
+    void FinishTurn();
+
+    UPROPERTY(Transient)
+    FARDungeonActionSelection CurrentActionSelection;
+
+    TWeakObjectPtr<UAbilitySystemComponent> BoundAbilitySystem;
+    TWeakObjectPtr<UARDungeonCombatManagerComponent> ActiveCombatManager;
+
+    FDelegateHandle AbilityEndedDelegateHandle;
+    FGameplayAbilitySpecHandle CurrentAbilitySpecHandle;
+
+    int32 RemainingActionSlots = 0;
+
+    bool bIsExecutingTurn = false;
+    bool bWaitingForAbility = false;
 };

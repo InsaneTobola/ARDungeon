@@ -53,6 +53,9 @@ public:
     int32 GetCurrentRound() const { return RoundNumber; }
 
     UFUNCTION(BlueprintPure, Category="ARDungeon|Combat")
+    TArray<AActor*> GetUpcomingTurnOrder(int32 MaxEntries = 4) const;
+    
+    UFUNCTION(BlueprintPure, Category="ARDungeon|Combat")
     bool IsCombatActive() const { return bCombatActive; }
 
 private:
@@ -63,12 +66,14 @@ private:
     TObjectPtr<AActor> Player = nullptr;
 
     TArray<FARDungeonTurnEntry> InitiativeOrder;
+    TArray<FARDungeonTurnEntry> NextInitiativeOrder;
+    
     int32 CurrentIndex = INDEX_NONE;
     int32 RoundNumber = 0;
     bool bCombatActive = false;
     TWeakObjectPtr<AActor> CurrentParticipant;
 
-    void BuildInitiativeOrder();
+    void BuildInitiativeOrder(TArray<FARDungeonTurnEntry>& OutOrder);
     void StartNextTurn();
     void FinishCombat(const bool bPlayerWon);
     bool IsActorAlive(AActor* Actor) const;
