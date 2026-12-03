@@ -6,12 +6,12 @@
 #include "AbilitySystemBlueprintLibrary.h"
 #include "AbilitySystem/AuraAbilitySystemComponent.h"
 #include "AuraGameplayTags.h"
-
+#include "Kismet/GameplayStatics.h"
 #include "Character/AuraCharacter.h"
 #include "Components/SplineComponent.h"
 
 #include "ARDungeonGridMovementComponent.h"
-
+#include "ARDungeonActiveDefenseComponent.h"
 #include "EnhancedInputSubsystems.h"
 
 #include "GameFramework/Character.h"
@@ -42,10 +42,25 @@ void AAuraPlayerController::PlayerTick(float DeltaTime)
 
 	CursorTrace();
 	AutoRun();
+	
+	UpdateDefenseMouseInput();
 }
 
 void AAuraPlayerController::StartMagicDrawingMode()
 {
+	UARDungeonActiveDefenseComponent* Defense =
+	GetActiveDefenseComponent();
+
+	if (Defense && Defense->IsDodgeSelectionActive())
+	{
+		return;
+	}
+	
+	if (bDodgeSelectionActive)
+	{
+		return;
+	}
+	
 	UAuraMagicComponent* MagicComponent = GetMagicComponent();
 
 	if (!MagicComponent || !MagicComponent->IsDrawing())
@@ -216,6 +231,31 @@ UAuraMagicComponent* AAuraPlayerController::GetMagicComponent() const
 
 void AAuraPlayerController::MagicInputPressed(FGameplayTag InputTag)
 {
+	UARDungeonActiveDefenseComponent* Defense =
+	GetActiveDefenseComponent();
+
+	if (Defense && Defense->IsDodgeSelectionActive())
+	{
+		UE_LOG(
+			LogTemp,
+			Warning,
+			TEXT("[Magic Input] Blocked during Dodge direction selection.")
+		);
+
+		return;
+	}
+	
+	if (bDodgeSelectionActive)
+	{
+		UE_LOG(
+			LogTemp,
+			Warning,
+			TEXT("[Magic Input] Blocked during Dodge selection.")
+		);
+
+		return;
+	}
+	
 	UAuraMagicComponent* MagicComponent = GetMagicComponent();
 
 	if (!MagicComponent)
@@ -396,6 +436,40 @@ void AAuraPlayerController::SetupInputComponent()
 
     UAuraInputComponent* AuraInputComponent = CastChecked<UAuraInputComponent>(InputComponent);
 
+	// ==========================================
+	// ARDungeon Combat Defense Input
+	// ==========================================
+
+	if (DodgeAction)
+	{
+		AuraInputComponent->BindAction(
+			DodgeAction,
+			ETriggerEvent::Started,
+			this,
+			&ThisClass::DefenseDodgePressed
+		);
+	}
+	
+	if (CombatDefenseAction)
+	{
+		AuraInputComponent->BindAction(
+			CombatDefenseAction,
+			ETriggerEvent::Started,
+			this,
+			&ThisClass::DefenseSpacePressed
+		);
+	}
+
+	if (CombatDefenseConfirmAction)
+	{
+		AuraInputComponent->BindAction(
+			CombatDefenseConfirmAction,
+			ETriggerEvent::Started,
+			this,
+			&ThisClass::DefenseConfirmPressed
+		);
+	}
+	
     // ==========================================
     // ARDungeon Grid Movement
     // ==========================================
@@ -533,4 +607,216 @@ void AAuraPlayerController::GridTurnAroundPressed()
 void AAuraPlayerController::GridInteractPressed()
 {
 	SubmitGridAction(EARDungeonGridAction::Interact);
+}
+
+UARDungeonActiveDefenseComponent*
+AAuraPlayerController::GetActiveDefenseComponent() const
+{
+    APawn* ControlledPawn = GetPawn();
+
+    return ControlledPawn
+        ? ControlledPawn->FindComponentByClass<UARDungeonActiveDefenseComponent>()
+        : nullptr;
+}
+
+
+void AAuraPlayerController::DefenseDodgePressed()
+{
+	if (bMagicDrawingMode || bDodgeSelectionActive)
+	{
+		return;
+	}
+
+	UARDungeonActiveDefenseComponent* Defense =
+		GetActiveDefenseComponent();
+
+	if (!Defense || !Defense->IsTimingActive())
+	{
+		return;
+	}
+
+	float MouseX = 0.0f;
+	float MouseY = 0.0f;
+
+	if (!GetMousePosition(MouseX, MouseY))
+	{
+		return;
+	}
+
+	if (!Defense->BeginDodgeSelection())
+	{
+		return;
+	}
+
+	DefenseMouseStartPosition = FVector2D(MouseX, MouseY);
+	DefenseMouseDelta = FVector2D::ZeroVector;
+
+	bHasSelectedDodgeDirection = false;
+	bDodgeSelectionActive = true;
+
+	PreviousGlobalTimeDilation =
+		UGameplayStatics::GetGlobalTimeDilation(this);
+
+	UGameplayStatics::SetGlobalTimeDilation(
+		this,
+		DodgeSlowMotionDilation
+	);
+
+	UE_LOG(
+		LogTemp,
+		Warning,
+		TEXT("[Defense Input] Dodge selection started. Slow motion activated.")
+	);
+}
+
+void AAuraPlayerController::UpdateDefenseMouseInput()
+{
+	if (!bDodgeSelectionActive)
+	{
+		return;
+	}
+
+	UARDungeonActiveDefenseComponent* Defense =
+		GetActiveDefenseComponent();
+
+	if (!Defense || !Defense->IsDodgeSelectionActive())
+	{
+		bDodgeSelectionActive = false;
+		bHasSelectedDodgeDirection = false;
+		RestoreDefenseTimeDilation();
+		return;
+	}
+
+	float MouseX = 0.0f;
+	float MouseY = 0.0f;
+
+	if (!GetMousePosition(MouseX, MouseY))
+	{
+		return;
+	}
+
+	const FVector2D CurrentMousePosition(MouseX, MouseY);
+
+	DefenseMouseDelta =
+		CurrentMousePosition - DefenseMouseStartPosition;
+
+	bHasSelectedDodgeDirection =
+		DefenseMouseDelta.Size() >= DodgeMouseThreshold;
+}
+
+void AAuraPlayerController::DefenseConfirmPressed()
+{
+    if (bMagicDrawingMode)
+    {
+        return;
+    }
+
+    UARDungeonActiveDefenseComponent* Defense =
+        GetActiveDefenseComponent();
+
+    // ==========================================
+    // DODGE CONFIRMATION
+    // ==========================================
+
+    if (bDodgeSelectionActive)
+    {
+        if (!Defense || !Defense->IsDodgeSelectionActive())
+        {
+            bDodgeSelectionActive = false;
+            bHasSelectedDodgeDirection = false;
+            RestoreDefenseTimeDilation();
+            return;
+        }
+
+        if (!bHasSelectedDodgeDirection)
+        {
+            UE_LOG(
+                LogTemp,
+                Warning,
+                TEXT("[Defense Input] Move mouse to select Dodge direction.")
+            );
+
+            return;
+        }
+
+        EARDungeonDodgeDirection DodgeDirection;
+
+        if (FMath::Abs(DefenseMouseDelta.X) >=
+            FMath::Abs(DefenseMouseDelta.Y))
+        {
+            DodgeDirection = DefenseMouseDelta.X < 0.0f
+                ? EARDungeonDodgeDirection::Left
+                : EARDungeonDodgeDirection::Right;
+        }
+        else
+        {
+            DodgeDirection = EARDungeonDodgeDirection::Back;
+        }
+
+        const EARDungeonReactionResult Result =
+            Defense->ConfirmDodgeSelection(DodgeDirection);
+
+        bDodgeSelectionActive = false;
+        bHasSelectedDodgeDirection = false;
+
+        RestoreDefenseTimeDilation();
+
+        UE_LOG(
+            LogTemp,
+            Warning,
+            TEXT("[Defense Input] Dodge confirmed | Direction: %d | Result: %d"),
+            static_cast<int32>(DodgeDirection),
+            static_cast<int32>(Result)
+        );
+    }
+}
+
+void AAuraPlayerController::RestoreDefenseTimeDilation()
+{
+	const float RestoreValue =
+		PreviousGlobalTimeDilation > 0.0f
+			? PreviousGlobalTimeDilation
+			: 1.0f;
+
+	UGameplayStatics::SetGlobalTimeDilation(
+		this,
+		RestoreValue
+	);
+
+	PreviousGlobalTimeDilation = 1.0f;
+}
+
+void AAuraPlayerController::DefenseSpacePressed()
+{
+	if (bMagicDrawingMode || bDodgeSelectionActive)
+	{
+		return;
+	}
+
+	UARDungeonActiveDefenseComponent* Defense =
+		GetActiveDefenseComponent();
+
+	if (!Defense || !Defense->IsTimingActive())
+	{
+		return;
+	}
+
+	const EARDungeonReactionResult Result =
+		Defense->PressParry();
+
+	if (Result == EARDungeonReactionResult::Parried)
+	{
+		UE_LOG(
+			LogTemp,
+			Warning,
+			TEXT("[Defense Input] Parry successful. Elemental rune drawing enabled.")
+		);
+	}
+	
+	UE_LOG(
+		LogTemp,
+		Warning,
+		TEXT("[Defense Input] Space Parry | Result: %d"),
+		static_cast<int32>(Result)
+	);
 }

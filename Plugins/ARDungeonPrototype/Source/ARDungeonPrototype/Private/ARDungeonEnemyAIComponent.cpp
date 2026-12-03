@@ -8,6 +8,7 @@
 #include "AbilitySystemInterface.h"
 #include "AbilitySystemComponent.h"
 #include "ARDungeonParticipantComponent.h"
+#include "Components/WidgetComponent.h"
 
 UARDungeonEnemyAIComponent::UARDungeonEnemyAIComponent()
 {
@@ -235,6 +236,8 @@ void UARDungeonEnemyAIComponent::BeginTurn(
     RemainingActionSlots = GetActionsPerTurn();
     bIsExecutingTurn = true;
     bWaitingForAbility = false;
+    
+    SetEnemyTurnWidgetVisible(true);
 
     CurrentActionSelection = FARDungeonActionSelection{};
     CurrentAbilitySpecHandle = FGameplayAbilitySpecHandle();
@@ -459,6 +462,8 @@ void UARDungeonEnemyAIComponent::FinishTurn()
     {
         return;
     }
+    
+    SetEnemyTurnWidgetVisible(false);
 
     UE_LOG(
         LogTemp,
@@ -496,4 +501,59 @@ void UARDungeonEnemyAIComponent::FinishTurn()
     {
         Manager->EndCurrentTurn();
     }
+}
+
+void UARDungeonEnemyAIComponent::SetEnemyTurnWidgetVisible(
+    const bool bVisible)
+{
+    AActor* Owner = GetOwner();
+
+    if (!IsValid(Owner))
+    {
+        return;
+    }
+
+    // Find the Widget Component by its Component Tag.
+    if (!IsValid(EnemyTurnWidgetComponent))
+    {
+        TArray<UWidgetComponent*> WidgetComponents;
+        Owner->GetComponents<UWidgetComponent>(WidgetComponents);
+
+        for (UWidgetComponent* WidgetComponent : WidgetComponents)
+        {
+            if (IsValid(WidgetComponent) &&
+                WidgetComponent->ComponentHasTag(
+                    FName(TEXT("EnemyTurnWidget"))))
+            {
+                EnemyTurnWidgetComponent = WidgetComponent;
+                break;
+            }
+        }
+    }
+
+    if (!IsValid(EnemyTurnWidgetComponent))
+    {
+        if (bVisible)
+        {
+            UE_LOG(
+                LogTemp,
+                Warning,
+                TEXT("[Enemy AI] EnemyTurnWidget component not found on %s."),
+                *GetNameSafe(Owner)
+            );
+        }
+
+        return;
+    }
+
+    EnemyTurnWidgetComponent->SetHiddenInGame(!bVisible, true);
+    EnemyTurnWidgetComponent->SetVisibility(bVisible, true);
+
+    UE_LOG(
+        LogTemp,
+        Log,
+        TEXT("[Enemy AI] EnemyTurnWidget %s on %s."),
+        bVisible ? TEXT("shown") : TEXT("hidden"),
+        *GetNameSafe(Owner)
+    );
 }

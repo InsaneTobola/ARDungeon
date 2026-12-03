@@ -2,6 +2,47 @@
 
 #include "ARDungeonCombatRulesLibrary.h"
 
+namespace
+{
+    const TCHAR* GetAttackDirectionName(
+        EARDungeonAttackDirection Direction)
+    {
+        switch (Direction)
+        {
+        case EARDungeonAttackDirection::FromLeft:
+            return TEXT("FromLeft");
+
+        case EARDungeonAttackDirection::FromRight:
+            return TEXT("FromRight");
+
+        case EARDungeonAttackDirection::Overhead:
+            return TEXT("Overhead");
+
+        default:
+            return TEXT("Unknown");
+        }
+    }
+
+    const TCHAR* GetDodgeDirectionName(
+        EARDungeonDodgeDirection Direction)
+    {
+        switch (Direction)
+        {
+        case EARDungeonDodgeDirection::Left:
+            return TEXT("Left");
+
+        case EARDungeonDodgeDirection::Right:
+            return TEXT("Right");
+
+        case EARDungeonDodgeDirection::Back:
+            return TEXT("Back");
+
+        default:
+            return TEXT("Unknown");
+        }
+    }
+}
+
 UARDungeonActiveDefenseComponent::UARDungeonActiveDefenseComponent()
 {
     PrimaryComponentTick.bCanEverTick = true;
@@ -11,6 +52,7 @@ UARDungeonActiveDefenseComponent::UARDungeonActiveDefenseComponent()
 void UARDungeonActiveDefenseComponent::BeginCompositeAttack()
 {
     PendingCounters.Reset();
+    bAwaitingParryCounter = false;
 }
 
 void UARDungeonActiveDefenseComponent::StartTimingForHit(const FARDungeonAttackHitDefinition& Hit)
@@ -19,6 +61,24 @@ void UARDungeonActiveDefenseComponent::StartTimingForHit(const FARDungeonAttackH
     TimingElapsed = 0.0f;
     TimingProgress = 0.0f;
     TimingDuration = FMath::Max(0.01f, Hit.TimingBarBaseDuration) / FMath::Max(0.01f, Hit.SliderSpeed);
+    
+    const EARDungeonDodgeDirection RequiredDirection =
+    UARDungeonCombatRulesLibrary::GetRequiredDodgeDirection(
+        Hit.Direction
+    );
+
+    UE_LOG(
+        LogTemp,
+        Warning,
+        TEXT("[Defense] Incoming attack | AttackDirection=%s | RequiredDodge=%s | DodgeWindow=%.2f-%.2f"),
+        GetAttackDirectionName(Hit.Direction),
+        GetDodgeDirectionName(RequiredDirection),
+        Hit.DodgeWindow.Start,
+        Hit.DodgeWindow.End
+    );
+    
+    DodgeSelectionProgress = 0.0f;
+    bDodgeSelectionActive = false;
     bTimingActive = true;
     SetComponentTickEnabled(true);
 
@@ -29,7 +89,7 @@ void UARDungeonActiveDefenseComponent::StartTimingForHit(const FARDungeonAttackH
 void UARDungeonActiveDefenseComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
 {
     Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
-    if (!bTimingActive) return;
+    if (!bTimingActive || bDodgeSelectionActive) return;
 
     TimingElapsed += DeltaTime;
     TimingProgress = FMath::Clamp(TimingElapsed / TimingDuration, 0.0f, 1.0f);
@@ -40,13 +100,31 @@ void UARDungeonActiveDefenseComponent::TickComponent(float DeltaTime, ELevelTick
     }
 }
 
-EARDungeonReactionResult UARDungeonActiveDefenseComponent::ResolveAndStop(const EARDungeonReactionResult Result)
+EARDungeonReactionResult UARDungeonActiveDefenseComponent::ResolveAndStop(
+    const EARDungeonReactionResult Result)
 {
-    if (!bTimingActive) return EARDungeonReactionResult::Failed;
+    if (!bTimingActive)
+    {
+        return EARDungeonReactionResult::Failed;
+    }
+
     bTimingActive = false;
+    bDodgeSelectionActive = false;
+    DodgeSelectionProgress = 0.0f;
+
+    // A successful Parry must remain pending until its counter is completed.
+    bAwaitingParryCounter =
+        Result == EARDungeonReactionResult::Parried;
+
     SetComponentTickEnabled(false);
-    const float Damage = Result == EARDungeonReactionResult::Failed ? ActiveHit.Damage : 0.0f;
+
+    const float Damage =
+        Result == EARDungeonReactionResult::Failed
+            ? ActiveHit.Damage
+            : 0.0f;
+
     OnDefenseReactionResolved.Broadcast(Result, Damage);
+
     return Result;
 }
 
@@ -59,7 +137,10 @@ EARDungeonReactionResult UARDungeonActiveDefenseComponent::PressDodge(const EARD
 
 EARDungeonReactionResult UARDungeonActiveDefenseComponent::PressParry()
 {
-    if (!bTimingActive) return EARDungeonReactionResult::Failed;
+    if (!bTimingActive || bDodgeSelectionActive)
+    {
+        return EARDungeonReactionResult::Failed;
+    }
     const EARDungeonReactionResult Result = UARDungeonCombatRulesLibrary::ResolveParry(ActiveHit, TimingProgress);
     return ResolveAndStop(Result);
 }
@@ -89,4 +170,83 @@ void UARDungeonActiveDefenseComponent::FinishCompositeAttackAndResolveCounters()
         }
     }
     PendingCounters.Reset();
+}
+
+bool UARDungeonActiveDefenseComponent::BeginDodgeSelection()
+{
+    if (!bTimingActive || bDodgeSelectionActive)
+    {
+        return false;
+    }
+    
+    DodgeSelectionProgress = TimingProgress;
+    bDodgeSelectionActive = true;
+
+    UE_LOG(LogTemp, Log,
+        TEXT("[Defense] Dodge selection started. Timing: %.3f"),
+        DodgeSelectionProgress);
+
+    return true;
+}
+
+EARDungeonReactionResult UARDungeonActiveDefenseComponent::ConfirmDodgeSelection(
+    EARDungeonDodgeDirection Direction)
+{
+    if (!bTimingActive || !bDodgeSelectionActive)
+    {
+        return EARDungeonReactionResult::Failed;
+    }
+
+    const EARDungeonReactionResult Result =
+        UARDungeonCombatRulesLibrary::ResolveDodge(
+            ActiveHit,
+            Direction,
+            DodgeSelectionProgress
+        );
+
+    const EARDungeonDodgeDirection RequiredDirection =
+    UARDungeonCombatRulesLibrary::GetRequiredDodgeDirection(
+        ActiveHit.Direction
+    );
+
+    const bool bCorrectDirection =
+        Direction == RequiredDirection;
+
+    UE_LOG(
+        LogTemp,
+        Warning,
+        TEXT("[Defense] Dodge evaluation | Attack=%s | Required=%s | PlayerSelected=%s | DirectionCorrect=%s | Timing=%.3f | Result=%d"),
+        GetAttackDirectionName(ActiveHit.Direction),
+        GetDodgeDirectionName(RequiredDirection),
+        GetDodgeDirectionName(Direction),
+        bCorrectDirection ? TEXT("TRUE") : TEXT("FALSE"),
+        DodgeSelectionProgress,
+        static_cast<int32>(Result)
+    );
+    
+    return ResolveAndStop(Result);
+}
+
+void UARDungeonActiveDefenseComponent::CompleteParryCounter()
+{
+    if (!bAwaitingParryCounter)
+    {
+        UE_LOG(
+            LogTemp,
+            Warning,
+            TEXT("[Defense] CompleteParryCounter called without pending Parry.")
+        );
+
+        return;
+    }
+
+    bAwaitingParryCounter = false;
+
+    UE_LOG(
+        LogTemp,
+        Warning,
+        TEXT("[Defense] Parry counter completed.")
+    );
+
+    OnParryCounterCompleted.Broadcast();
 }

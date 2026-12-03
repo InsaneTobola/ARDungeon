@@ -7,6 +7,7 @@
 #include "ARDungeonPrototypeTypes.h"
 #include "ARDungeonEnemyAIComponent.generated.h"
 
+class UWidgetComponent;
 class UARDungeonCombatManagerComponent;
 
 UCLASS(ClassGroup=(ARDungeon), meta=(BlueprintSpawnableComponent))
@@ -48,8 +49,13 @@ private:
 
     UPROPERTY()
     TArray<FARDungeonEnemyActionOverride> EncounterActionOverrides;
-
+    
     int32 EncounterActionsPerTurnOverride = -1;
+    
+    UPROPERTY(Transient)
+    TObjectPtr<UWidgetComponent> EnemyTurnWidgetComponent = nullptr;
+
+    void SetEnemyTurnWidgetVisible(bool bVisible);
 
     TArray<FARDungeonEnemyActionDefinition> GetEffectiveActions() const;
     bool IsActionAvailable(const FARDungeonEnemyActionDefinition& Action) const;
@@ -75,4 +81,6 @@ private:
 
     bool bIsExecutingTurn = false;
     bool bWaitingForAbility = false;
+    
+    
 };

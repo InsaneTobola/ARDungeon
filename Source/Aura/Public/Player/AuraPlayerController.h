@@ -7,7 +7,7 @@
 #include "GameplayTagContainer.h"
 #include "AuraPlayerController.generated.h"
 
-
+class UARDungeonActiveDefenseComponent;
 class UAuraMagicDrawingWidget;
 class UInputMappingContext;
 class UInputAction;
@@ -111,6 +111,37 @@ private:
 	UPROPERTY(EditDefaultsOnly)
 	TSubclassOf<UDamageTextComponent> DamageTextComponentClass;
 	
+	// Combat Defense Input
+	UPROPERTY(EditDefaultsOnly, Category="Input|Combat Defense")
+	TObjectPtr<UInputAction> CombatDefenseAction = nullptr;
+
+	UPROPERTY(EditDefaultsOnly, Category="Input|Combat")
+	TObjectPtr<UInputAction> DodgeAction;
+	
+	UPROPERTY(EditDefaultsOnly, Category="Input|Combat")
+	TObjectPtr<UInputAction> CombatDefenseConfirmAction;
+	
+	UPROPERTY(EditDefaultsOnly, Category="Input|Combat Defense", meta=(ClampMin="1.0"))
+	float DodgeMouseThreshold = 35.0f;
+
+	FVector2D DefenseMouseStartPosition = FVector2D::ZeroVector;
+	
+	void DefenseSpacePressed();
+	void DefenseDodgePressed();
+	void DefenseConfirmPressed();
+	void UpdateDefenseMouseInput();
+	void RestoreDefenseTimeDilation();
+
+	bool bDodgeSelectionActive = false;
+	bool bHasSelectedDodgeDirection = false;
+
+	FVector2D DefenseMouseDelta = FVector2D::ZeroVector;
+
+	float PreviousGlobalTimeDilation = 1.0f;
+
+	UPROPERTY(EditDefaultsOnly, Category="ARDungeon|Defense",meta=(ClampMin="0.05", ClampMax="1.0"))
+	float DodgeSlowMotionDilation = 0.15f;
+	UARDungeonActiveDefenseComponent* GetActiveDefenseComponent() const;
 	// Magic
 	UPROPERTY(EditDefaultsOnly, Category = "Magic")
 	TSubclassOf<UAuraMagicDrawingWidget> MagicDrawingWidgetClass;

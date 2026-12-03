@@ -7,6 +7,7 @@
 #include "AbilitySystem/Abilities/AuraDamageGameplayAbility.h"
 #include "AuraEnemyAttackAbility.generated.h"
 
+class UARDungeonActiveDefenseComponent;
 class UAnimMontage;
 class UAbilityTask_PlayMontageAndWait;
 
@@ -37,4 +38,31 @@ protected:
 
 	UFUNCTION()
 	void OnMontageInterrupted();
+	
+	UFUNCTION()
+	void HandleParryCounterCompleted();
+	
+	bool bWaitingForParryCounter = false;
+	virtual void EndAbility(
+	const FGameplayAbilitySpecHandle Handle,
+	const FGameplayAbilityActorInfo* ActorInfo,
+	const FGameplayAbilityActivationInfo ActivationInfo,
+	bool bReplicateEndAbility,
+	bool bWasCancelled
+	) override;
+
+	UFUNCTION()
+	void HandleDefenseReactionResolved(
+		EARDungeonReactionResult Result,
+		float DamageToApply
+	);
+
+	void TryEndAttack();
+
+	UPROPERTY(Transient)
+	TObjectPtr<UARDungeonActiveDefenseComponent> BoundDefenseComponent = nullptr;
+
+	bool bWaitingForDefenseResolution = false;
+	bool bMontageFinished = false;
+	bool bAttackWasCancelled = false;
 };

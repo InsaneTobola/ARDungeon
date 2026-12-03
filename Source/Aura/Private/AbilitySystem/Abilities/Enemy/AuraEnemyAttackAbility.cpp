@@ -10,110 +10,282 @@
 #include "Animation/AnimMontage.h"
 
 void UAuraEnemyAttackAbility::ActivateAbility(
-	const FGameplayAbilitySpecHandle Handle,
-	const FGameplayAbilityActorInfo* ActorInfo,
-	const FGameplayAbilityActivationInfo ActivationInfo,
-	const FGameplayEventData* TriggerEventData)
+    const FGameplayAbilitySpecHandle Handle,
+    const FGameplayAbilityActorInfo* ActorInfo,
+    const FGameplayAbilityActivationInfo ActivationInfo,
+    const FGameplayEventData* TriggerEventData)
 {
-	Super::ActivateAbility(Handle,ActorInfo,ActivationInfo,TriggerEventData);
+    Super::ActivateAbility(Handle, ActorInfo, ActivationInfo, TriggerEventData);
 
-	ActiveHitSequence.Reset();
+    ActiveHitSequence.Reset();
 
-	AActor* AvatarActor = ActorInfo ? ActorInfo->AvatarActor.Get() : nullptr;
+    BoundDefenseComponent = nullptr;
+    bWaitingForDefenseResolution = false;
+    bMontageFinished = false;
+    bAttackWasCancelled = false;
+    bWaitingForParryCounter = false;
 
-	UARDungeonEnemyAIComponent* EnemyAI = AvatarActor
-		? AvatarActor->FindComponentByClass<UARDungeonEnemyAIComponent>()
-		: nullptr;
+    AActor* AvatarActor = ActorInfo
+        ? ActorInfo->AvatarActor.Get()
+        : nullptr;
 
-	if (EnemyAI)
-	{
-		const FARDungeonActionSelection Selection = EnemyAI->GetCurrentActionSelection();
+    UARDungeonEnemyAIComponent* EnemyAI = AvatarActor
+        ? AvatarActor->FindComponentByClass<UARDungeonEnemyAIComponent>()
+        : nullptr;
 
-		if (Selection.bIsValid && Selection.AbilityClass.Get() == GetClass())
-		{
-			ActiveHitSequence = Selection.HitSequence;
+    if (EnemyAI)
+    {
+        const FARDungeonActionSelection Selection =
+            EnemyAI->GetCurrentActionSelection();
 
-			UE_LOG(LogTemp, Log,
-				TEXT("[Enemy Attack] Action: %s | Loaded HitSequence: %d hit(s)"),
-				*Selection.ActionId.ToString(),
-				ActiveHitSequence.Num());
-		}
-		else
-		{
-			UE_LOG(LogTemp, Warning,
-				TEXT("[Enemy Attack] No valid action selection for ability: %s"),
-				*GetName());
-		}
-	}
-	else
-	{
-		UE_LOG(LogTemp, Warning,
-			TEXT("[Enemy Attack] Enemy AI component not found."));
-	}
-	
-	if (ActiveHitSequence.Num() > 0)
-	{
-		ACharacter* PlayerCharacter =
-			UGameplayStatics::GetPlayerCharacter(AvatarActor, 0);
+        if (Selection.bIsValid &&
+            Selection.AbilityClass.Get() == GetClass())
+        {
+            ActiveHitSequence = Selection.HitSequence;
 
-		UARDungeonActiveDefenseComponent* DefenseComponent =
-			PlayerCharacter
-			? PlayerCharacter->FindComponentByClass<UARDungeonActiveDefenseComponent>()
-			: nullptr;
+            UE_LOG(
+                LogTemp,
+                Log,
+                TEXT("[Enemy Attack] Action: %s | Loaded HitSequence: %d hit(s)"),
+                *Selection.ActionId.ToString(),
+                ActiveHitSequence.Num()
+            );
+        }
+    }
 
-		if (DefenseComponent)
-		{
-			const FARDungeonAttackHitDefinition& FirstHit = ActiveHitSequence[0];
+    // Verify the montage before starting the defense timing.
+    if (!AttackMontage)
+    {
+        EndAbility(Handle, ActorInfo, ActivationInfo, true, true);
+        return;
+    }
 
-			DefenseComponent->BeginCompositeAttack();
-			DefenseComponent->StartTimingForHit(FirstHit);
+    UAbilityTask_PlayMontageAndWait* MontageTask =
+        UAbilityTask_PlayMontageAndWait::CreatePlayMontageAndWaitProxy(
+            this,
+            NAME_None,
+            AttackMontage,
+            1.0f
+        );
 
-			UE_LOG(
-				LogTemp,
-				Log,
-				TEXT("[Enemy Attack] Timing started | Damage: %.2f | Duration: %.2f | Slider Speed: %.2f"),
-				FirstHit.Damage,
-				FirstHit.TimingBarBaseDuration,
-				FirstHit.SliderSpeed
-			);
-		}
-		else
-		{
-			UE_LOG(
-				LogTemp,
-				Warning,
-				TEXT("[Enemy Attack] Player DefenseComponent not found.")
-			);
-		}
-	}
-	
-	if (!AttackMontage)
-	{
-		EndAbility(Handle,ActorInfo,ActivationInfo,true,true);
-		return;
-	}
+    if (!MontageTask)
+    {
+        EndAbility(Handle, ActorInfo, ActivationInfo, true, true);
+        return;
+    }
 
-	UAbilityTask_PlayMontageAndWait* MontageTask =UAbilityTask_PlayMontageAndWait::CreatePlayMontageAndWaitProxy(this,NAME_None,AttackMontage,1.0f);
+    // Start the player's defense timing.
+    if (ActiveHitSequence.Num() > 0)
+    {
+        ACharacter* PlayerCharacter =
+            UGameplayStatics::GetPlayerCharacter(AvatarActor, 0);
 
-	if (!MontageTask)
-	{
-		EndAbility(Handle,ActorInfo,ActivationInfo,true,true);
-		return;
-	}
+        UARDungeonActiveDefenseComponent* DefenseComponent =
+            PlayerCharacter
+            ? PlayerCharacter->FindComponentByClass<UARDungeonActiveDefenseComponent>()
+            : nullptr;
 
-	MontageTask->OnCompleted.AddDynamic(this,&UAuraEnemyAttackAbility::OnMontageCompleted);
-	MontageTask->OnInterrupted.AddDynamic(this,&UAuraEnemyAttackAbility::OnMontageInterrupted);
-	MontageTask->OnCancelled.AddDynamic(this,&UAuraEnemyAttackAbility::OnMontageInterrupted);
-	MontageTask->ReadyForActivation();
+        if (DefenseComponent)
+        {
+            const FARDungeonAttackHitDefinition& FirstHit =
+                ActiveHitSequence[0];
+
+            BoundDefenseComponent = DefenseComponent;
+            bWaitingForDefenseResolution = true;
+
+            DefenseComponent->OnDefenseReactionResolved.AddDynamic(
+                this,
+                &UAuraEnemyAttackAbility::HandleDefenseReactionResolved
+            );
+            
+            DefenseComponent->OnParryCounterCompleted.AddDynamic(
+                this,
+                &UAuraEnemyAttackAbility::HandleParryCounterCompleted
+            );
+
+            DefenseComponent->BeginCompositeAttack();
+            DefenseComponent->StartTimingForHit(FirstHit);
+
+            UE_LOG(
+                LogTemp,
+                Log,
+                TEXT("[Enemy Attack] Waiting for player defense resolution.")
+            );
+        }
+        else
+        {
+            UE_LOG(
+                LogTemp,
+                Warning,
+                TEXT("[Enemy Attack] Player DefenseComponent not found.")
+            );
+        }
+    }
+
+    MontageTask->OnCompleted.AddDynamic(
+        this,
+        &UAuraEnemyAttackAbility::OnMontageCompleted
+    );
+
+    MontageTask->OnInterrupted.AddDynamic(
+        this,
+        &UAuraEnemyAttackAbility::OnMontageInterrupted
+    );
+
+    MontageTask->OnCancelled.AddDynamic(
+        this,
+        &UAuraEnemyAttackAbility::OnMontageInterrupted
+    );
+
+    MontageTask->ReadyForActivation();
 }
 
 
 void UAuraEnemyAttackAbility::OnMontageCompleted()
 {
-	EndAbility(CurrentSpecHandle,CurrentActorInfo,CurrentActivationInfo,true,false);
+    bMontageFinished = true;
+
+    UE_LOG(
+        LogTemp,
+        Log,
+        TEXT("[Enemy Attack] Montage finished.")
+    );
+
+    TryEndAttack();
 }
+
 
 void UAuraEnemyAttackAbility::OnMontageInterrupted()
 {
-	EndAbility(CurrentSpecHandle,CurrentActorInfo,CurrentActivationInfo,true,true);
+    bMontageFinished = true;
+    bAttackWasCancelled = true;
+
+    UE_LOG(
+        LogTemp,
+        Warning,
+        TEXT("[Enemy Attack] Montage interrupted.")
+    );
+
+    TryEndAttack();
+}
+
+void UAuraEnemyAttackAbility::HandleDefenseReactionResolved(
+    EARDungeonReactionResult Result,
+    float DamageToApply)
+{
+    if (!bWaitingForDefenseResolution)
+    {
+        return;
+    }
+
+    UE_LOG(
+        LogTemp,
+        Warning,
+        TEXT("[Enemy Attack] Defense resolved. Result: %d | Damage: %.2f"),
+        static_cast<int32>(Result),
+        DamageToApply
+    );
+
+    // A successful Parry is not the end of the defense sequence.
+    // Keep the enemy ability alive until the elemental counter is completed.
+    if (Result == EARDungeonReactionResult::Parried)
+    {
+        bWaitingForParryCounter = true;
+
+        UE_LOG(
+            LogTemp,
+            Warning,
+            TEXT("[Enemy Attack] Successful Parry. Waiting for elemental counter.")
+        );
+
+        return;
+    }
+
+    // Dodge or failed defense can resolve normally.
+    bWaitingForDefenseResolution = false;
+
+    TryEndAttack();
+}
+
+void UAuraEnemyAttackAbility::TryEndAttack()
+{
+    if (!IsActive())
+    {
+        return;
+    }
+
+    // Both conditions must be satisfied.
+    if (!bMontageFinished || bWaitingForDefenseResolution)
+    {
+        return;
+    }
+
+    UE_LOG(
+        LogTemp,
+        Warning,
+        TEXT("[Enemy Attack] Montage and defense completed. Ending ability.")
+    );
+
+    EndAbility(
+        CurrentSpecHandle,
+        CurrentActorInfo,
+        CurrentActivationInfo,
+        true,
+        bAttackWasCancelled
+    );
+}
+
+void UAuraEnemyAttackAbility::EndAbility(
+    const FGameplayAbilitySpecHandle Handle,
+    const FGameplayAbilityActorInfo* ActorInfo,
+    const FGameplayAbilityActivationInfo ActivationInfo,
+    bool bReplicateEndAbility,
+    bool bWasCancelled)
+{
+    if (BoundDefenseComponent)
+    {
+        BoundDefenseComponent->OnDefenseReactionResolved.RemoveDynamic(
+            this,
+            &UAuraEnemyAttackAbility::HandleDefenseReactionResolved
+        );
+
+        BoundDefenseComponent->OnParryCounterCompleted.RemoveDynamic(
+    this,
+    &UAuraEnemyAttackAbility::HandleParryCounterCompleted
+);
+        
+        BoundDefenseComponent = nullptr;
+    }
+
+    bWaitingForDefenseResolution = false;
+    bMontageFinished = false;
+    bAttackWasCancelled = false;
+    bWaitingForParryCounter = false;
+    
+    Super::EndAbility(
+        Handle,
+        ActorInfo,
+        ActivationInfo,
+        bReplicateEndAbility,
+        bWasCancelled
+    );
+}
+
+void UAuraEnemyAttackAbility::HandleParryCounterCompleted()
+{
+    if (!bWaitingForParryCounter)
+    {
+        return;
+    }
+
+    UE_LOG(
+        LogTemp,
+        Warning,
+        TEXT("[Enemy Attack] Parry counter completed. Defense sequence finished.")
+    );
+
+    bWaitingForParryCounter = false;
+    bWaitingForDefenseResolution = false;
+
+    TryEndAttack();
 }

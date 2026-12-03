@@ -3,14 +3,15 @@
 #include "CoreMinimal.h"
 #include "Components/ActorComponent.h"
 #include "ARDungeonPrototypeTypes.h"
+#include "ARDungeonActiveDefenseComponent.generated.h"
 
 class AActor;
-#include "ARDungeonActiveDefenseComponent.generated.h"
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_FourParams(FARDungeonParryCounterReadyEvent, AActor*, Target, EARDungeonElement, Element, FGameplayTag, BodyPartTag, float, BaseDamage);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FARDungeonTimingProgressEvent, float, NormalizedProgress);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FARDungeonDefenseResultEvent, EARDungeonReactionResult, Result, float, DamageToApply);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FARDungeonTimingStartedEvent,FARDungeonAttackHitDefinition,Hit);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE(FARDungeonParryCounterCompletedEvent);
 
 USTRUCT(BlueprintType)
 struct FARDungeonPendingCounter
@@ -41,6 +42,12 @@ public:
     UPROPERTY(BlueprintAssignable, Category="Parry")
     FARDungeonParryCounterReadyEvent OnParryCounterReady;
 
+    UPROPERTY(BlueprintAssignable, Category = "Parry")
+    FARDungeonParryCounterCompletedEvent OnParryCounterCompleted;
+    
+    UPROPERTY(BlueprintAssignable, Category="Timing")
+    FARDungeonTimingStartedEvent OnTimingStarted;
+    
     UPROPERTY(BlueprintAssignable, Category="Timing")
     FARDungeonTimingProgressEvent OnTimingProgress;
 
@@ -57,13 +64,29 @@ public:
     EARDungeonReactionResult PressDodge(EARDungeonDodgeDirection Direction);
 
     UFUNCTION(BlueprintCallable, Category="ARDungeon|Defense")
+    bool BeginDodgeSelection();
+
+    UFUNCTION(BlueprintCallable, Category="ARDungeon|Defense")
+    EARDungeonReactionResult ConfirmDodgeSelection(EARDungeonDodgeDirection Direction);
+
+    UFUNCTION(BlueprintPure, Category="ARDungeon|Defense")
+    bool IsDodgeSelectionActive() const { return bDodgeSelectionActive; }
+    
+    UFUNCTION(BlueprintCallable, Category="ARDungeon|Defense")
     EARDungeonReactionResult PressParry();
 
     UFUNCTION(BlueprintPure, Category="ARDungeon|Defense")
     float GetTimingProgress() const { return TimingProgress; }
 
-    UPROPERTY(BlueprintAssignable, Category="Timing")
-    FARDungeonTimingStartedEvent OnTimingStarted;
+    UFUNCTION(BlueprintCallable, Category = "ARDungeon|Defense")
+    void CompleteParryCounter();
+
+    UFUNCTION(BlueprintPure, Category = "ARDungeon|Defense")
+    bool IsAwaitingParryCounter() const
+    {
+        return bAwaitingParryCounter;
+    }
+   
     
     UFUNCTION(BlueprintPure, Category="ARDungeon|Defense")
     bool IsTimingActive() const { return bTimingActive; }
@@ -80,6 +103,9 @@ public:
 private:
     UPROPERTY()
     TArray<FARDungeonPendingCounter> PendingCounters;
+    
+    float DodgeSelectionProgress = 0.0f;
+    bool bDodgeSelectionActive = false;
 
     FARDungeonAttackHitDefinition ActiveHit;
     float TimingElapsed = 0.0f;
@@ -88,4 +114,6 @@ private:
     bool bTimingActive = false;
 
     EARDungeonReactionResult ResolveAndStop(EARDungeonReactionResult Result);
+
+    bool bAwaitingParryCounter = false;
 };
