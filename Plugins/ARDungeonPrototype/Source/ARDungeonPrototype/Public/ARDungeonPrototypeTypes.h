@@ -106,6 +106,9 @@ USTRUCT(BlueprintType)
 struct FARDungeonAttackHitDefinition
 {
     GENERATED_BODY()
+    
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Attack")
+    bool bRandomizeDirection = false;
 
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Attack")
     EARDungeonAttackDirection Direction = EARDungeonAttackDirection::FromLeft;

@@ -87,8 +87,23 @@ void UAuraEnemyAttackAbility::ActivateAbility(
 
         if (DefenseComponent)
         {
-            const FARDungeonAttackHitDefinition& FirstHit =
-                ActiveHitSequence[0];
+            FARDungeonAttackHitDefinition RuntimeHit =
+    ActiveHitSequence[0];
+
+            if (RuntimeHit.bRandomizeDirection)
+            {
+                const int32 RandomDirection = FMath::RandRange(0, 2);
+
+                RuntimeHit.Direction =
+                    static_cast<EARDungeonAttackDirection>(RandomDirection);
+            }
+
+            UE_LOG(
+                LogTemp,
+                Warning,
+                TEXT("[Enemy Attack] Runtime direction: %d"),
+                static_cast<int32>(RuntimeHit.Direction)
+            );
 
             BoundDefenseComponent = DefenseComponent;
             bWaitingForDefenseResolution = true;
@@ -109,7 +124,7 @@ void UAuraEnemyAttackAbility::ActivateAbility(
             );
             
             DefenseComponent->BeginCompositeAttack();
-            DefenseComponent->StartTimingForHit(FirstHit);
+            DefenseComponent->StartTimingForHit(RuntimeHit);
 
             UE_LOG(
                 LogTemp,

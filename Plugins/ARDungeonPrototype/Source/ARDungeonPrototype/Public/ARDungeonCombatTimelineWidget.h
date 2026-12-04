@@ -112,4 +112,17 @@ private:
 
     UFUNCTION()
     void HandleCombatEnded(bool bPlayerWon);
+    
+    // Threat Indicators
+    UPROPERTY()
+    TArray<TObjectPtr<UBorder>> ThreatGlowBorders;
+    
+    UPROPERTY()
+    TArray<TObjectPtr<UBorder>> ThreatCoreBorders;
+    
+    int32 ActiveThreatIndicatorIndex = INDEX_NONE;
+    
+    void BuildThreatIndicators();
+    void HideThreatIndicators();
+    void UpdateThreatIndicator();
 };
