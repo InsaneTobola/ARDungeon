@@ -56,6 +56,9 @@ protected:
 		EARDungeonReactionResult Result,
 		float DamageToApply
 	);
+	
+	UFUNCTION()
+	void HandleParrySequenceCancelled();
 
 	void TryEndAttack();
 

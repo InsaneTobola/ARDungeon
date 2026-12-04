@@ -15,16 +15,19 @@ void UAuraMagicDrawingWidget::InitializeDrawing(UAuraMagicComponent* InMagicComp
 
 void UAuraMagicDrawingWidget::CancelMagicDrawing()
 {
+    AAuraPlayerController* PlayerController =
+        Cast<AAuraPlayerController>(GetOwningPlayer());
+
+    if (PlayerController)
+    {
+        PlayerController->CancelParryDrawingMode();
+        return;
+    }
+
     if (MagicComponent)
     {
         MagicComponent->CancelMagic();
     }
-    AAuraPlayerController* PlayerController = Cast<AAuraPlayerController>(GetOwningPlayer());
-    if (!PlayerController)
-    {
-        return;
-    }
-    PlayerController->StopMagicDrawingMode();
 }
 
 void UAuraMagicDrawingWidget::ResetMagicDrawing()
@@ -61,11 +64,7 @@ FReply UAuraMagicDrawingWidget::NativeOnMouseButtonDown(const FGeometry& InGeome
             return FReply::Handled().CaptureMouse(TakeWidget());
         }
     }
-
-    if (InMouseEvent.GetEffectingButton() == EKeys::RightMouseButton)
-    {
-        return ConfirmMagicDrawing();
-    }
+    
     return FReply::Unhandled();
 }
 
@@ -257,5 +256,27 @@ bool UAuraMagicDrawingWidget::IsInsideDrawingSquare(const FGeometry& Geometry, c
            LocalPosition.X <= SquareMax.X &&
            LocalPosition.Y >= SquareOrigin.Y &&
            LocalPosition.Y <= SquareMax.Y;
+}
+
+FReply UAuraMagicDrawingWidget::NativeOnPreviewMouseButtonDown(
+    const FGeometry& InGeometry,
+    const FPointerEvent& InMouseEvent
+)
+{
+    if (InMouseEvent.GetEffectingButton() == EKeys::RightMouseButton)
+    {
+        UE_LOG(
+            LogTemp,
+            Warning,
+            TEXT("[Magic Drawing] Right mouse button detected. Confirming pattern.")
+        );
+
+        return ConfirmMagicDrawing();
+    }
+
+    return Super::NativeOnPreviewMouseButtonDown(
+        InGeometry,
+        InMouseEvent
+    );
 }
 

@@ -103,6 +103,11 @@ void UAuraEnemyAttackAbility::ActivateAbility(
                 &UAuraEnemyAttackAbility::HandleParryCounterCompleted
             );
 
+            DefenseComponent->OnParrySequenceCancelled.AddDynamic(
+                this,
+                &UAuraEnemyAttackAbility::HandleParrySequenceCancelled
+            );
+            
             DefenseComponent->BeginCompositeAttack();
             DefenseComponent->StartTimingForHit(FirstHit);
 
@@ -250,9 +255,14 @@ void UAuraEnemyAttackAbility::EndAbility(
         );
 
         BoundDefenseComponent->OnParryCounterCompleted.RemoveDynamic(
-    this,
-    &UAuraEnemyAttackAbility::HandleParryCounterCompleted
-);
+            this,
+            &UAuraEnemyAttackAbility::HandleParryCounterCompleted
+        );
+        
+        BoundDefenseComponent->OnParrySequenceCancelled.RemoveDynamic(
+            this,
+            &UAuraEnemyAttackAbility::HandleParrySequenceCancelled
+        );
         
         BoundDefenseComponent = nullptr;
     }
@@ -282,6 +292,25 @@ void UAuraEnemyAttackAbility::HandleParryCounterCompleted()
         LogTemp,
         Warning,
         TEXT("[Enemy Attack] Parry counter completed. Defense sequence finished.")
+    );
+
+    bWaitingForParryCounter = false;
+    bWaitingForDefenseResolution = false;
+
+    TryEndAttack();
+}
+
+void UAuraEnemyAttackAbility::HandleParrySequenceCancelled()
+{
+    if (!bWaitingForParryCounter)
+    {
+        return;
+    }
+
+    UE_LOG(
+        LogTemp,
+        Warning,
+        TEXT("[Enemy Attack] Parry sequence cancelled. Releasing enemy action.")
     );
 
     bWaitingForParryCounter = false;

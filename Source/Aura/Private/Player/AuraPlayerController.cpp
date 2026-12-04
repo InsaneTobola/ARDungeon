@@ -12,15 +12,19 @@
 
 #include "ARDungeonGridMovementComponent.h"
 #include "ARDungeonActiveDefenseComponent.h"
+#include "ARDungeonCombatManagerComponent.h"
+
 #include "EnhancedInputSubsystems.h"
 
 #include "GameFramework/Character.h"
+#include "GameFramework/GameStateBase.h"
 
 #include "Input/AuraInputComponent.h"
 #include "Interaction/EnemyInterface.h"
 
 #include "Magic/UAuraMagicComponent.h"
 #include "Magic/MagicPointCloudRecognizer.h"
+#include "Magic/MagicPatternDefinition.h"
 
 #include "UI/Widget/DamageTextComponent.h"
 #include "UI/Widget/SUAuraMagicDrawingWidget.h"
@@ -48,64 +52,120 @@ void AAuraPlayerController::PlayerTick(float DeltaTime)
 
 void AAuraPlayerController::StartMagicDrawingMode()
 {
-	UARDungeonActiveDefenseComponent* Defense =
-	GetActiveDefenseComponent();
+    if (bMagicDrawingMode)
+    {
+        return;
+    }
 
-	if (Defense && Defense->IsDodgeSelectionActive())
-	{
-		return;
-	}
-	
-	if (bDodgeSelectionActive)
-	{
-		return;
-	}
-	
-	UAuraMagicComponent* MagicComponent = GetMagicComponent();
+    UARDungeonActiveDefenseComponent* Defense =
+        GetActiveDefenseComponent();
 
-	if (!MagicComponent || !MagicComponent->IsDrawing())
-	{
-		return;
-	}
+    // Drawing is forbidden during Dodge selection.
+    if ((Defense && Defense->IsDodgeSelectionActive()) ||
+        bDodgeSelectionActive)
+    {
+        return;
+    }
 
-	if (!MagicDrawingWidgetClass)
-	{
-		UE_LOG(
-			LogTemp,
-			Error,
-			TEXT("MagicDrawingWidgetClass is not set.")
-		);
+    const bool bHasPendingParryCounter =
+        Defense && Defense->IsAwaitingParryCounter();
 
-		return;
-	}
+    // During combat, drawing is available only after a successful Parry.
+    if (IsARDungeonCombatActive() && !bHasPendingParryCounter)
+    {
+        UE_LOG(
+            LogTemp,
+            Warning,
+            TEXT("[Magic Drawing] Blocked. Successful Parry required during combat.")
+        );
 
-	if (!MagicDrawingWidget)
-	{
-		MagicDrawingWidget = CreateWidget<UAuraMagicDrawingWidget>(this,MagicDrawingWidgetClass);
+        return;
+    }
 
-		if (MagicDrawingWidget)
-		{
-			MagicDrawingWidget->AddToViewport();
-			MagicDrawingWidget->InitializeDrawing(GetMagicComponent());
-		}
-	}
+    bDrawingForParryCounter = bHasPendingParryCounter;
 
-	MagicDrawingWidget->InitializeDrawing(MagicComponent);
+    UAuraMagicComponent* MagicComponent = GetMagicComponent();
 
-	if (!MagicDrawingWidget->IsInViewport())
-	{
-		MagicDrawingWidget->AddToViewport(100);
-	}
+    if (!MagicComponent || !MagicComponent->IsDrawing())
+    {
+        UE_LOG(
+            LogTemp,
+            Warning,
+            TEXT("[Magic Drawing] MagicComponent is not ready.")
+        );
 
-	MagicDrawingWidget->SetVisibility(ESlateVisibility::Visible);
+        return;
+    }
 
-	bMagicDrawingMode = true;
+    // Verify that a widget class has been assigned in the PlayerController Blueprint.
+    if (!MagicDrawingWidgetClass)
+    {
+        UE_LOG(
+            LogTemp,
+            Error,
+            TEXT("[Magic Drawing] MagicDrawingWidgetClass is not assigned.")
+        );
 
-	bShowMouseCursor = true;
+        if (bDrawingForParryCounter)
+        {
+            CancelParryDrawingMode();
+        }
 
-	FInputModeUIOnly InputModeData;
+        return;
+    }
 
-	SetInputMode(InputModeData);
+    // Create the widget only when it does not already exist.
+    if (!IsValid(MagicDrawingWidget))
+    {
+        MagicDrawingWidget = CreateWidget<UAuraMagicDrawingWidget>(
+            this,
+            MagicDrawingWidgetClass
+        );
+    }
+
+    if (!IsValid(MagicDrawingWidget))
+    {
+        UE_LOG(
+            LogTemp,
+            Error,
+            TEXT("[Magic Drawing] CreateWidget failed. Class: %s"),
+            *GetNameSafe(MagicDrawingWidgetClass.Get())
+        );
+
+        if (bDrawingForParryCounter)
+        {
+            CancelParryDrawingMode();
+        }
+
+        return;
+    }
+
+    MagicDrawingWidget->InitializeDrawing(MagicComponent);
+
+    if (!MagicDrawingWidget->IsInViewport())
+    {
+        MagicDrawingWidget->AddToViewport(100);
+    }
+
+    MagicDrawingWidget->SetVisibility(ESlateVisibility::Visible);
+
+    bMagicDrawingMode = true;
+    bShowMouseCursor = true;
+
+    FInputModeUIOnly InputModeData;
+
+    InputModeData.SetWidgetToFocus(
+        MagicDrawingWidget->TakeWidget()
+    );
+
+    SetInputMode(InputModeData);
+
+    UE_LOG(
+        LogTemp,
+        Warning,
+        TEXT("[Magic Drawing] Mode started. ParryCounter: %s"),
+        bDrawingForParryCounter ? TEXT("TRUE") : TEXT("FALSE")
+    );
 }
 
 
@@ -132,89 +192,161 @@ void AAuraPlayerController::StopMagicDrawingMode()
 
 void AAuraPlayerController::ConfirmMagicDrawingMode()
 {
-	UAuraMagicComponent* MagicComponent = GetMagicComponent();
-	if (!MagicComponent)
-	{
-		return;
-	}
-	const FMagicGesture& Gesture =
-		MagicComponent->GetCurrentGesture();
+    UAuraMagicComponent* MagicComponent = GetMagicComponent();
 
-	UE_LOG(
-		LogTemp,
-		Warning,
-		TEXT(
-			"MAGIC DEBUG BEFORE VALIDATION | Strokes=%d | TotalPoints=%d"
-		),
-		Gesture.GetStrokeCount(),
-		Gesture.GetTotalPointCount()
-	);
+    if (!MagicComponent || !MagicComponent->IsDrawing())
+    {
+        return;
+    }
 
-	for (int32 Index = 0; Index < Gesture.Strokes.Num(); ++Index)
-	{
-		UE_LOG(
-			LogTemp,
-			Warning,
-			TEXT(
-				"MAGIC DEBUG STROKE | Index=%d | Points=%d"
-			),
-			Index,
-			Gesture.Strokes[Index].Points.Num()
-		);
-	}
-	const FMagicValidationResult Result = MagicComponent->ConfirmGesture();
-	if (!Result.bIsValid)
-	{
-		UE_LOG(
-			LogTemp,
-			Warning,
-			TEXT("Magic Gesture rejected. Reason: %d"),
-			static_cast<int32>(Result.FailureReason)
-		);
-		StopMagicDrawingMode();
-		
-		return;
-	}
+    UARDungeonActiveDefenseComponent* Defense =
+        GetActiveDefenseComponent();
 
-	UE_LOG(
-		LogTemp,
-		Log,
-		TEXT(
-			"Magic Gesture accepted. Strokes: %d | Points: %d | Path: %.3f | Aspect: %.3f"
-		),
-		Result.StrokeCount,
-		Result.TotalPointCount,
-		Result.TotalPathLength,
-		Result.AspectRatio
-	);
-	
-	const FMagicRecognitionResult Recognition = MagicComponent->RecognizeCurrentGesture();
-	
-	if (Recognition.bMatchFound)
-	{
-		UE_LOG(
-			LogTemp,
-			Warning,
-			TEXT(
-				"MAGIC RECOGNIZED | Pattern=%s | Template=%s | Similarity=%.3f | Distance=%.3f"
-			),
-			*Recognition.PatternId.ToString(),
-			*Recognition.TemplateId.ToString(),
-			Recognition.SimilarityScore,
-			Recognition.CloudDistance
-		);
-	}
-	else
-	{
-		UE_LOG(
-			LogTemp,
-			Warning,
-			TEXT(
-				"MAGIC NOT RECOGNIZED | No template passed similarity threshold."
-			)
-		);
-	}
-	StopMagicDrawingMode();
+    const FMagicGesture& Gesture =
+        MagicComponent->GetCurrentGesture();
+
+    UE_LOG(
+        LogTemp,
+        Warning,
+        TEXT(
+            "[Magic Drawing] Validation | Strokes: %d | Points: %d"
+        ),
+        Gesture.GetStrokeCount(),
+        Gesture.GetTotalPointCount()
+    );
+
+    // Validate the drawn gesture.
+    const FMagicValidationResult Validation =
+        MagicComponent->ConfirmGesture();
+
+    if (!Validation.bIsValid)
+    {
+        UE_LOG(
+            LogTemp,
+            Warning,
+            TEXT("[Magic Drawing] Gesture rejected. Reason: %d. Reset or draw again."),
+            static_cast<int32>(Validation.FailureReason)
+        );
+    	
+    	if (IsValid(MagicDrawingWidget))
+    	{
+    		MagicDrawingWidget->ResetMagicDrawing();
+    	}
+        // Keep the widget open for another attempt.
+        return;
+    }
+
+    // Recognize the pattern.
+    const FMagicRecognitionResult Recognition =
+        MagicComponent->RecognizeCurrentGesture();
+
+    if (!Recognition.bMatchFound)
+    {
+        UE_LOG(
+            LogTemp,
+            Warning,
+            TEXT("[Magic Drawing] Pattern not recognized. Reset or draw again.")
+        );
+
+    	if (IsValid(MagicDrawingWidget))
+    	{
+    		MagicDrawingWidget->ResetMagicDrawing();
+    	}
+    	
+        return;
+    }
+
+    // Find the recognized pattern definition.
+    const UMagicPatternDefinition* MatchedPattern = nullptr;
+
+    for (const UMagicPatternDefinition* Pattern :
+         MagicComponent->PatternDefinitions)
+    {
+        if (IsValid(Pattern) &&
+            Pattern->PatternId == Recognition.PatternId)
+        {
+            MatchedPattern = Pattern;
+            break;
+        }
+    }
+
+    // Verify that the recognized pattern belongs to the selected element.
+    const bool bCorrectElement =
+        MatchedPattern &&
+        MatchedPattern->Element == MagicComponent->GetSelectedElement();
+
+    if (!bCorrectElement)
+    {
+        UE_LOG(
+            LogTemp,
+            Warning,
+            TEXT(
+                "[Magic Drawing] Wrong element. Pattern: %s | Selected Element: %d"
+            ),
+            *Recognition.PatternId.ToString(),
+            static_cast<int32>(MagicComponent->GetSelectedElement())
+        );
+    	
+    	if (IsValid(MagicDrawingWidget))
+    	{
+    		MagicDrawingWidget->ResetMagicDrawing();
+    	}
+
+        return;
+    }
+
+    UE_LOG(
+        LogTemp,
+        Warning,
+        TEXT(
+            "[Magic Drawing] Pattern recognized. Pattern: %s | Template: %s | Similarity: %.3f"
+        ),
+        *Recognition.PatternId.ToString(),
+        *Recognition.TemplateId.ToString(),
+        Recognition.SimilarityScore
+    );
+
+    // Remember the current drawing context before closing the widget.
+    const bool bWasParryCounter =
+        bDrawingForParryCounter ||
+        (Defense && Defense->IsAwaitingParryCounter());
+
+    // Stop collecting the gesture.
+    MagicComponent->StopDrawing();
+
+    // Close the drawing widget.
+    StopMagicDrawingMode();
+
+    bDrawingForParryCounter = false;
+
+    if (bWasParryCounter)
+    {
+        UE_LOG(
+            LogTemp,
+            Warning,
+            TEXT("[Parry] Elemental counter accepted. No damage applied yet.")
+        );
+
+        // Restore normal game speed.
+        if (bParrySlowMotionActive)
+        {
+            RestoreDefenseTimeDilation();
+        }
+
+        // Release the enemy ability waiting for the counter.
+        if (Defense && Defense->IsAwaitingParryCounter())
+        {
+            Defense->CompleteParryCounter();
+        }
+    }
+    else
+    {
+        UE_LOG(
+            LogTemp,
+            Warning,
+            TEXT("[Magic Drawing] Free drawing completed successfully.")
+        );
+    }
 }
 
 UAuraMagicComponent* AAuraPlayerController::GetMagicComponent() const
@@ -231,62 +363,100 @@ UAuraMagicComponent* AAuraPlayerController::GetMagicComponent() const
 
 void AAuraPlayerController::MagicInputPressed(FGameplayTag InputTag)
 {
-	UARDungeonActiveDefenseComponent* Defense =
-	GetActiveDefenseComponent();
+    if (bMagicDrawingMode)
+    {
+        return;
+    }
 
-	if (Defense && Defense->IsDodgeSelectionActive())
-	{
-		UE_LOG(
-			LogTemp,
-			Warning,
-			TEXT("[Magic Input] Blocked during Dodge direction selection.")
-		);
+    UARDungeonActiveDefenseComponent* Defense =
+        GetActiveDefenseComponent();
 
-		return;
-	}
-	
-	if (bDodgeSelectionActive)
-	{
-		UE_LOG(
-			LogTemp,
-			Warning,
-			TEXT("[Magic Input] Blocked during Dodge selection.")
-		);
+    // Never allow drawing during Dodge selection.
+    if ((Defense && Defense->IsDodgeSelectionActive()) ||
+        bDodgeSelectionActive)
+    {
+        UE_LOG(
+            LogTemp,
+            Warning,
+            TEXT("[Magic Input] Blocked during Dodge selection.")
+        );
 
-		return;
-	}
-	
-	UAuraMagicComponent* MagicComponent = GetMagicComponent();
+        return;
+    }
 
-	if (!MagicComponent)
-	{
-		return;
-	}
+    UAuraMagicComponent* MagicComponent = GetMagicComponent();
 
-	const FAuraGameplayTags& GameplayTags = FAuraGameplayTags::Get();
+    if (!MagicComponent)
+    {
+        UE_LOG(
+            LogTemp,
+            Warning,
+            TEXT("[Magic Input] MagicComponent not found.")
+        );
 
-	if (InputTag.MatchesTagExact(GameplayTags.InputTag_1))
-	{
-		MagicComponent->SelectElement(EMagicElement::Fire);
-	}
-	else if (InputTag.MatchesTagExact(GameplayTags.InputTag_2))
-	{
-		MagicComponent->SelectElement(EMagicElement::Water);
-	}
-	else if (InputTag.MatchesTagExact(GameplayTags.InputTag_3))
-	{
-		MagicComponent->SelectElement(EMagicElement::Earth);
-	}
-	else if (InputTag.MatchesTagExact(GameplayTags.InputTag_4))
-	{
-		MagicComponent->SelectElement(EMagicElement::Air);
-	}
-	else
-	{
-		return;
-	}
+        return;
+    }
 
-	StartMagicDrawingMode();
+    const FAuraGameplayTags& GameplayTags = FAuraGameplayTags::Get();
+
+    EMagicElement SelectedElement = EMagicElement::Fire;
+    bool bValidInput = true;
+
+    if (InputTag.MatchesTagExact(GameplayTags.InputTag_1))
+    {
+        SelectedElement = EMagicElement::Fire;
+    }
+    else if (InputTag.MatchesTagExact(GameplayTags.InputTag_2))
+    {
+        SelectedElement = EMagicElement::Water;
+    }
+    else if (InputTag.MatchesTagExact(GameplayTags.InputTag_3))
+    {
+        SelectedElement = EMagicElement::Earth;
+    }
+    else if (InputTag.MatchesTagExact(GameplayTags.InputTag_4))
+    {
+        SelectedElement = EMagicElement::Air;
+    }
+    else
+    {
+        bValidInput = false;
+    }
+
+    if (!bValidInput)
+    {
+        return;
+    }
+
+    const bool bHasPendingParryCounter =
+        Defense && Defense->IsAwaitingParryCounter();
+
+    // Free drawing is allowed during exploration.
+    // During combat, a successful Parry is required.
+    if (IsARDungeonCombatActive() && !bHasPendingParryCounter)
+    {
+        UE_LOG(
+            LogTemp,
+            Warning,
+            TEXT("[Magic Input] Blocked. Successful Parry required during combat.")
+        );
+
+        return;
+    }
+
+    bDrawingForParryCounter = bHasPendingParryCounter;
+
+    MagicComponent->SelectElement(SelectedElement);
+
+    UE_LOG(
+        LogTemp,
+        Warning,
+        TEXT("[Magic Input] Element selected: %d | ParryCounter: %s"),
+        static_cast<int32>(SelectedElement),
+        bDrawingForParryCounter ? TEXT("TRUE") : TEXT("FALSE")
+    );
+
+    StartMagicDrawingMode();
 }
 
 void AAuraPlayerController::HandleMagicInput(const FGameplayTag& InputTag)
@@ -619,6 +789,44 @@ AAuraPlayerController::GetActiveDefenseComponent() const
         : nullptr;
 }
 
+bool AAuraPlayerController::IsARDungeonCombatActive() const
+{
+	UWorld* World = GetWorld();
+
+	if (!World)
+	{
+		UE_LOG(LogTemp, Error, TEXT("[Magic Gate] World is null."));
+		return false;
+	}
+
+	AGameStateBase* GameState = World->GetGameState();
+
+	if (!GameState)
+	{
+		UE_LOG(LogTemp, Error, TEXT("[Magic Gate] GameState is null."));
+		return false;
+	}
+
+	UARDungeonCombatManagerComponent* CombatManager =
+		GameState->FindComponentByClass<UARDungeonCombatManagerComponent>();
+
+	if (!CombatManager)
+	{
+		UE_LOG(LogTemp, Error, TEXT("[Magic Gate] CombatManager not found on GameState."));
+		return false;
+	}
+
+	const bool bActive = CombatManager->IsCombatActive();
+
+	UE_LOG(
+		LogTemp,
+		Warning,
+		TEXT("[Magic Gate] CombatManager found. CombatActive: %s"),
+		bActive ? TEXT("TRUE") : TEXT("FALSE")
+	);
+
+	return bActive;
+}
 
 void AAuraPlayerController::DefenseDodgePressed()
 {
@@ -784,6 +992,7 @@ void AAuraPlayerController::RestoreDefenseTimeDilation()
 	);
 
 	PreviousGlobalTimeDilation = 1.0f;
+	bParrySlowMotionActive = false;
 }
 
 void AAuraPlayerController::DefenseSpacePressed()
@@ -806,6 +1015,7 @@ void AAuraPlayerController::DefenseSpacePressed()
 
 	if (Result == EARDungeonReactionResult::Parried)
 	{
+		ActivateParrySlowMotion();
 		UE_LOG(
 			LogTemp,
 			Warning,
@@ -819,4 +1029,75 @@ void AAuraPlayerController::DefenseSpacePressed()
 		TEXT("[Defense Input] Space Parry | Result: %d"),
 		static_cast<int32>(Result)
 	);
+}
+
+void AAuraPlayerController::ActivateParrySlowMotion()
+{
+	if (bParrySlowMotionActive)
+	{
+		return;
+	}
+
+	PreviousGlobalTimeDilation =
+		UGameplayStatics::GetGlobalTimeDilation(this);
+
+	UGameplayStatics::SetGlobalTimeDilation(
+		this,
+		ParrySlowMotionDilation
+	);
+
+	bParrySlowMotionActive = true;
+
+	UE_LOG(
+		LogTemp,
+		Warning,
+		TEXT("[Defense Input] Parry slow motion activated. Dilation: %.2f"),
+		ParrySlowMotionDilation
+	);
+}
+
+void AAuraPlayerController::CancelParryDrawingMode()
+{
+	UARDungeonActiveDefenseComponent* Defense =
+		GetActiveDefenseComponent();
+
+	const bool bWasParryCounter =
+		bDrawingForParryCounter ||
+		(Defense && Defense->IsAwaitingParryCounter());
+
+	if (UAuraMagicComponent* MagicComponent = GetMagicComponent())
+	{
+		MagicComponent->CancelMagic();
+	}
+
+	StopMagicDrawingMode();
+
+	bDrawingForParryCounter = false;
+
+	if (bWasParryCounter)
+	{
+		if (Defense && Defense->IsAwaitingParryCounter())
+		{
+			Defense->CancelParrySequence();
+		}
+
+		if (bParrySlowMotionActive)
+		{
+			RestoreDefenseTimeDilation();
+		}
+
+		UE_LOG(
+			LogTemp,
+			Warning,
+			TEXT("[Parry] Counter drawing cancelled.")
+		);
+	}
+	else
+	{
+		UE_LOG(
+			LogTemp,
+			Warning,
+			TEXT("[Magic Drawing] Free drawing cancelled.")
+		);
+	}
 }

@@ -30,6 +30,8 @@ protected:
 
 	virtual int32 NativePaint(const FPaintArgs& Args,const FGeometry& AllottedGeometry,const FSlateRect& MyCullingRect,FSlateWindowElementList& OutDrawElements,int32 LayerId,const FWidgetStyle& InWidgetStyle,bool bParentEnabled) const override;
 
+	virtual FReply NativeOnPreviewMouseButtonDown(const FGeometry& InGeometry,const FPointerEvent& InMouseEvent) override;
+	
 private:
 	UPROPERTY()
 	TObjectPtr<UAuraMagicComponent> MagicComponent;

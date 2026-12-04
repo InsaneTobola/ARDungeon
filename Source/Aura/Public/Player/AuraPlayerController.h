@@ -8,6 +8,7 @@
 #include "AuraPlayerController.generated.h"
 
 class UARDungeonActiveDefenseComponent;
+class UARDungeonCombatManagerComponent;
 class UAuraMagicDrawingWidget;
 class UInputMappingContext;
 class UInputAction;
@@ -18,6 +19,7 @@ class UAuraAbilitySystemComponent;
 class USplineComponent;
 class UAuraMagicComponent;
 class SUAuraMagicDrawingWidget;
+
 
 enum class EARDungeonGridAction : uint8;
 
@@ -42,6 +44,7 @@ public:
 	void StartMagicDrawingMode();
 	void StopMagicDrawingMode();
 	void ConfirmMagicDrawingMode();
+	void CancelParryDrawingMode();
 	
 protected:
 	virtual void BeginPlay() override;
@@ -142,6 +145,15 @@ private:
 	UPROPERTY(EditDefaultsOnly, Category="ARDungeon|Defense",meta=(ClampMin="0.05", ClampMax="1.0"))
 	float DodgeSlowMotionDilation = 0.15f;
 	UARDungeonActiveDefenseComponent* GetActiveDefenseComponent() const;
+	bool IsARDungeonCombatActive() const;
+	void ActivateParrySlowMotion();
+
+	bool bParrySlowMotionActive = false;
+
+	UPROPERTY(EditDefaultsOnly, Category = "ARDungeon|Defense",
+		meta = (ClampMin = "0.05", ClampMax = "1.0"))
+	float ParrySlowMotionDilation = 0.15f;
+	
 	// Magic
 	UPROPERTY(EditDefaultsOnly, Category = "Magic")
 	TSubclassOf<UAuraMagicDrawingWidget> MagicDrawingWidgetClass;
@@ -151,7 +163,7 @@ private:
 	
 	bool bMagicDrawingMode = false;
 
-	
+	bool bDrawingForParryCounter = false;	
 
 	
 };

@@ -179,6 +179,25 @@ bool UARDungeonActiveDefenseComponent::BeginDodgeSelection()
         return false;
     }
     
+    // Dodge can only start inside its configured timing window.
+    if (!ActiveHit.DodgeWindow.Contains(TimingProgress))
+    {
+        UE_LOG(
+            LogTemp,
+            Warning,
+            TEXT(
+                "[Defense] Dodge rejected. Timing %.3f outside window %.2f-%.2f. Taking damage."
+            ),
+            TimingProgress,
+            ActiveHit.DodgeWindow.Start,
+            ActiveHit.DodgeWindow.End
+        );
+
+        ResolveAndStop(EARDungeonReactionResult::Failed);
+        return false;
+    }
+
+    
     DodgeSelectionProgress = TimingProgress;
     bDodgeSelectionActive = true;
 
@@ -249,4 +268,28 @@ void UARDungeonActiveDefenseComponent::CompleteParryCounter()
     );
 
     OnParryCounterCompleted.Broadcast();
+}
+
+void UARDungeonActiveDefenseComponent::CancelParrySequence()
+{
+    if (!bAwaitingParryCounter)
+    {
+        UE_LOG(
+            LogTemp,
+            Warning,
+            TEXT("[Defense] CancelParrySequence called without pending Parry.")
+        );
+
+        return;
+    }
+
+    bAwaitingParryCounter = false;
+
+    UE_LOG(
+        LogTemp,
+        Warning,
+        TEXT("[Defense] Parry sequence cancelled.")
+    );
+
+    OnParrySequenceCancelled.Broadcast();
 }

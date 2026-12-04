@@ -12,6 +12,7 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FARDungeonTimingProgressEvent, float
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FARDungeonDefenseResultEvent, EARDungeonReactionResult, Result, float, DamageToApply);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FARDungeonTimingStartedEvent,FARDungeonAttackHitDefinition,Hit);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FARDungeonParryCounterCompletedEvent);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE(FARDungeonParrySequenceCancelledEvent);
 
 USTRUCT(BlueprintType)
 struct FARDungeonPendingCounter
@@ -54,6 +55,12 @@ public:
     UPROPERTY(BlueprintAssignable, Category="Timing")
     FARDungeonDefenseResultEvent OnDefenseReactionResolved;
 
+    UPROPERTY(BlueprintAssignable, Category = "Parry")
+    FARDungeonParrySequenceCancelledEvent OnParrySequenceCancelled;
+
+    UFUNCTION(BlueprintCallable, Category = "ARDungeon|Defense")
+    void CancelParrySequence();
+    
     UFUNCTION(BlueprintCallable, Category="ARDungeon|Defense")
     void BeginCompositeAttack();
 
