@@ -4,6 +4,7 @@
 #include "Player/AuraPlayerState.h"
 #include "AbilitySystem/AuraAbilitySystemComponent.h"
 #include "AbilitySystem/AuraAttributeSet.h"
+#include "ARDungeonSpellProgressionComponent.h"
 #include "Data/LevelUpInfo.h"
 #include "Net/UnrealNetwork.h"
 
@@ -14,6 +15,7 @@ AAuraPlayerState::AAuraPlayerState()
 	AbilitySystemComponent->SetReplicationMode(EGameplayEffectReplicationMode::Mixed);
 	
 	AttributeSet = CreateDefaultSubobject<UAuraAttributeSet>("AttributeSet");
+	SpellProgressionComponent = CreateDefaultSubobject<UARDungeonSpellProgressionComponent>("SpellProgressionComponent");
 	
 	NetUpdateFrequency = 100.f;
 }

@@ -13,6 +13,7 @@
 #include "ARDungeonGridMovementComponent.h"
 #include "ARDungeonActiveDefenseComponent.h"
 #include "ARDungeonCombatManagerComponent.h"
+#include "ARDungeonParticipantComponent.h"
 
 #include "EnhancedInputSubsystems.h"
 
@@ -25,6 +26,8 @@
 #include "Magic/UAuraMagicComponent.h"
 #include "Magic/MagicPointCloudRecognizer.h"
 #include "Magic/MagicPatternDefinition.h"
+#include "Player/AuraPlayerState.h"
+#include "ARDungeonSpellProgressionComponent.h"
 
 #include "UI/Widget/DamageTextComponent.h"
 #include "UI/Widget/SUAuraMagicDrawingWidget.h"
@@ -71,7 +74,11 @@ void AAuraPlayerController::StartMagicDrawingMode()
         Defense && Defense->IsAwaitingParryCounter();
 
     // During combat, drawing is available only after a successful Parry.
-    if (IsARDungeonCombatActive() && !bHasPendingParryCounter)
+	const bool bCanUseRegularMagic =
+	!IsARDungeonCombatActive() ||
+	IsPlayersTurnInARDungeonCombat();
+
+	if (!bCanUseRegularMagic && !bHasPendingParryCounter)
     {
         UE_LOG(
             LogTemp,
@@ -236,9 +243,48 @@ void AAuraPlayerController::ConfirmMagicDrawingMode()
         return;
     }
 
-    // Recognize the pattern.
-    const FMagicRecognitionResult Recognition =
-        MagicComponent->RecognizeCurrentGesture();
+    // Determine the Parry context before selecting the recognition path.
+    const bool bWasParryCounter =
+    	bDrawingForParryCounter ||
+    	(Defense && Defense->IsAwaitingParryCounter());
+
+    // Parry patterns are independent from the regular spell unlock system.
+    UARDungeonSpellProgressionComponent* SpellProgression = nullptr;
+    TArray<FName> AllowedPatternIds;
+
+    if (!bWasParryCounter)
+    {
+        AAuraPlayerState* AuraPlayerState = Cast<AAuraPlayerState>(PlayerState);
+        SpellProgression = AuraPlayerState
+            ? AuraPlayerState->FindComponentByClass<UARDungeonSpellProgressionComponent>()
+            : nullptr;
+
+        if (!SpellProgression)
+        {
+            UE_LOG(LogTemp, Error, TEXT("[Magic Drawing] Spell progression component not found. Ordinary spell recognition blocked."));
+            if (IsValid(MagicDrawingWidget))
+            {
+                MagicDrawingWidget->ResetMagicDrawing();
+            }
+            return;
+        }
+
+        AllowedPatternIds = SpellProgression->GetUnlockedPatternIds();
+        if (AllowedPatternIds.Num() == 0)
+        {
+            UE_LOG(LogTemp, Warning, TEXT("[Magic Drawing] No unlocked spell patterns are available."));
+            if (IsValid(MagicDrawingWidget))
+            {
+                MagicDrawingWidget->ResetMagicDrawing();
+            }
+            return;
+        }
+    }
+
+    // Regular spell recognition is filtered; Parry keeps its unrestricted path.
+    const FMagicRecognitionResult Recognition = bWasParryCounter
+        ? MagicComponent->RecognizeCurrentGesture()
+        : MagicComponent->RecognizeCurrentGesture(&AllowedPatternIds);
 
     if (!Recognition.bMatchFound)
     {
@@ -267,6 +313,21 @@ void AAuraPlayerController::ConfirmMagicDrawingMode()
         {
             MatchedPattern = Pattern;
             break;
+        }
+    }
+
+    if (!bWasParryCounter)
+    {
+        UARDungeonSpellDefinition* SpellDefinition =
+            SpellProgression->FindSpellDefinitionByPatternId(Recognition.PatternId);
+        if (!SpellDefinition || !SpellProgression->IsSpellUnlocked(SpellDefinition->SpellId))
+        {
+            UE_LOG(LogTemp, Warning, TEXT("[Magic Drawing] Pattern '%s' has no unlocked spell definition."), *Recognition.PatternId.ToString());
+            if (IsValid(MagicDrawingWidget))
+            {
+                MagicDrawingWidget->ResetMagicDrawing();
+            }
+            return;
         }
     }
 
@@ -306,10 +367,6 @@ void AAuraPlayerController::ConfirmMagicDrawingMode()
         Recognition.SimilarityScore
     );
 
-    // Remember the current drawing context before closing the widget.
-    const bool bWasParryCounter =
-        bDrawingForParryCounter ||
-        (Defense && Defense->IsAwaitingParryCounter());
 
     // Stop collecting the gesture.
     MagicComponent->StopDrawing();
@@ -433,7 +490,11 @@ void AAuraPlayerController::MagicInputPressed(FGameplayTag InputTag)
 
     // Free drawing is allowed during exploration.
     // During combat, a successful Parry is required.
-    if (IsARDungeonCombatActive() && !bHasPendingParryCounter)
+	const bool bCanUseRegularMagic =
+	!IsARDungeonCombatActive() ||
+	IsPlayersTurnInARDungeonCombat();
+
+	if (!bCanUseRegularMagic && !bHasPendingParryCounter)
     {
         UE_LOG(
             LogTemp,
@@ -826,6 +887,41 @@ bool AAuraPlayerController::IsARDungeonCombatActive() const
 	);
 
 	return bActive;
+}
+
+bool AAuraPlayerController::IsPlayersTurnInARDungeonCombat() const
+{
+	UWorld* World = GetWorld();
+	if (!World)
+	{
+		return false;
+	}
+
+	AGameStateBase* GameState = World->GetGameState();
+	if (!GameState)
+	{
+		return false;
+	}
+
+	UARDungeonCombatManagerComponent* CombatManager =
+		GameState->FindComponentByClass<UARDungeonCombatManagerComponent>();
+
+	if (!CombatManager || !CombatManager->IsCombatActive())
+	{
+		return false;
+	}
+
+	AActor* CurrentParticipant = CombatManager->GetCurrentParticipant();
+
+	if (!IsValid(CurrentParticipant))
+	{
+		return false;
+	}
+
+	const UARDungeonParticipantComponent* Participant =
+		CurrentParticipant->FindComponentByClass<UARDungeonParticipantComponent>();
+
+	return Participant && Participant->bIsPlayer;
 }
 
 void AAuraPlayerController::DefenseDodgePressed()

@@ -146,6 +146,7 @@ private:
 	float DodgeSlowMotionDilation = 0.15f;
 	UARDungeonActiveDefenseComponent* GetActiveDefenseComponent() const;
 	bool IsARDungeonCombatActive() const;
+	bool IsPlayersTurnInARDungeonCombat() const;
 	void ActivateParrySlowMotion();
 
 	bool bParrySlowMotionActive = false;

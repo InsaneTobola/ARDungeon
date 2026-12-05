@@ -44,7 +44,7 @@ public:
 	const FMagicValidationResult& GetLastValidationResult() const;
 	
 	// Recognize 
-	FMagicRecognitionResult RecognizeCurrentGesture() const;
+	FMagicRecognitionResult RecognizeCurrentGesture(const TArray<FName>* AllowedPatternIds = nullptr) const;
 	
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Magic|Recognition")
 	TArray<TObjectPtr<UMagicPatternDefinition>> PatternDefinitions;

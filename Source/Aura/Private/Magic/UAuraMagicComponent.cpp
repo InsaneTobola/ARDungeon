@@ -187,7 +187,7 @@ const FMagicValidationResult& UAuraMagicComponent::GetLastValidationResult() con
 	return LastValidationResult;
 }
 
-FMagicRecognitionResult UAuraMagicComponent::RecognizeCurrentGesture() const
+FMagicRecognitionResult UAuraMagicComponent::RecognizeCurrentGesture(const TArray<FName>* AllowedPatternIds) const
 {
 	FMagicRecognitionResult BestResult;
 	const FMagicGesture& Gesture = GetCurrentGesture();
@@ -207,6 +207,10 @@ FMagicRecognitionResult UAuraMagicComponent::RecognizeCurrentGesture() const
 	for (const UMagicPatternDefinition* Pattern : PatternDefinitions)
 	{
 		if (!IsValid(Pattern))
+		{
+			continue;
+		}
+		if (AllowedPatternIds && !AllowedPatternIds->Contains(Pattern->PatternId))
 		{
 			continue;
 		}

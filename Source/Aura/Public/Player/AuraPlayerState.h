@@ -13,8 +13,7 @@ DECLARE_MULTICAST_DELEGATE_OneParam(FOnPlayerStateIntChanged, int32);
 class UAbilitySystemComponent;
 class UAttributeSet;
 class ULevelUpInfo;
-
-
+class UARDungeonSpellProgressionComponent;
 /**
  * 
  */
@@ -47,6 +46,7 @@ public:
 	int32 GetSpellPoints() const { return SpellPoints; }
 
 	ULevelUpInfo* GetLevelUpInfo() const { return LevelUpInfo; }
+	UARDungeonSpellProgressionComponent* GetSpellProgressionComponent() const { return SpellProgressionComponent; }
 
 	// Mutators
 
@@ -69,6 +69,9 @@ protected:
 
 	UPROPERTY()
 	TObjectPtr<UAttributeSet> AttributeSet;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Progression", meta=(AllowPrivateAccess="true"))
+	TObjectPtr<UARDungeonSpellProgressionComponent> SpellProgressionComponent;
 	
 private:
 

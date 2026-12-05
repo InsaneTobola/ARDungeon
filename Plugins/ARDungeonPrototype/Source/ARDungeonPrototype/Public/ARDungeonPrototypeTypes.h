@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "Engine/DataAsset.h"
 #include "GameplayTagContainer.h"
+#include "AttributeSet.h"
 #include "Abilities/GameplayAbility.h"
 #include "ARDungeonPrototypeTypes.generated.h"
 
@@ -354,6 +355,18 @@ class ARDUNGEONPROTOTYPE_API UARDungeonSpellDefinition : public UPrimaryDataAsse
 public:
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Spell")
     FName SpellId = NAME_None;
+
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Spell")
+    FName PatternId = NAME_None;
+
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Progression")
+    FGameplayAttribute RequiredSchoolAttribute;
+
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Progression", meta=(ClampMin="0.0"))
+    float RequiredSchoolLevel = 0.0f;
+
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Progression", meta=(ClampMin="1"))
+    int32 RuneUnlockCost = 1;
 
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Spell")
     EARDungeonElement Element = EARDungeonElement::Fire;
